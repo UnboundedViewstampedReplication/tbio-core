@@ -22,18 +22,17 @@ parse with upstream's `aof debug` / `aof merge`, and the vendored
 
 ## The C ABI
 
-The cdylib (`libtbio.{dylib,so}`, built by
-`ext/lunet-locks-aof/zig/build.zig` with the repo's mise-pinned Zig
-0.14.1) exports:
+The cdylib (`libtbio.{dylib,so}`, built by this repository's
+`zig/build.zig` with the pinned Zig 0.14.1) exports:
 
 ```text
-int32  lunet_aof_open(path, path_len, force_flush: u8, out: *?*AofFile)
-int32  lunet_aof_append(h, data, len, out_op: ?*u64)
-int32  lunet_aof_flush(h)              // the explicit fsync (checkpoint path)
-int32  lunet_aof_close(h)              // graceful: flush, then release
-int32  lunet_aof_iter_open(path, path_len, out: *?*AofIter)
-int32  lunet_aof_iter_next(it, out_data, cap, out_len: *usize, out_op: *u64)
-void   lunet_aof_iter_close(it)
+int32  tbio_aof_open(path, path_len, force_flush: u8, out: *?*AofFile)
+int32  tbio_aof_append(h, data, len, out_op: ?*u64)
+int32  tbio_aof_flush(h)              // the explicit fsync (checkpoint path)
+int32  tbio_aof_close(h)              // graceful: flush, then release
+int32  tbio_aof_iter_open(path, path_len, out: *?*AofIter)
+int32  tbio_aof_iter_next(it, out_data, cap, out_len: *usize, out_op: *u64)
+void   tbio_aof_iter_close(it)
 ```
 
 Result codes: `0` OK; `-1` INVALID (malformed path/flag), `-6` TOO_LARGE
@@ -57,14 +56,14 @@ durability, the WAL method) is therefore **optional and off by default**:
 
 - **force OFF (default — the telemetry setting)**: appends are amortized
   page-cached writes; fsync happens on explicit
-  `lunet_aof_flush`/`lunet_aof_close` and when the vendored unflushed-entry
+  `tbio_aof_flush`/`tbio_aof_close` and when the vendored unflushed-entry
   window reaches `journal_slot_count` (1024). Upstream asserts that window
   never exceeds the WAL capacity because upstream *borrows* durability
   from the WAL; this build has no WAL behind it, so the same bound closes
   itself with a flush at the cap — the unflushed window stays bounded,
   nothing forces per-record.
 - **force ON** (the knob, `AofFile::open_with(Options { force_flush: true,
-  .. })` / `lunet_aof_open(..., force_flush=1)`): every append is followed
+  .. })` / `tbio_aof_open(..., force_flush=1)`): every append is followed
   immediately by the fsync through the vendored checkpoint path — write
   completion equals durability, per record.
 

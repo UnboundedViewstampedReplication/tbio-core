@@ -31,31 +31,31 @@ pub const CORRUPT: i32 = -11;
 pub const INCOMPATIBLE: i32 = -12;
 
 unsafe extern "C" {
-    pub fn lunet_aof_open(
+    pub fn tbio_aof_open(
         path_data: *const u8,
         path_len: usize,
         force_flush: u8,
         out: *mut *mut AofFileRaw,
     ) -> i32;
 
-    pub fn lunet_aof_append(
+    pub fn tbio_aof_append(
         file: *mut AofFileRaw,
         data: *const u8,
         len: usize,
         out_op: *mut u64,
     ) -> i32;
 
-    pub fn lunet_aof_flush(file: *mut AofFileRaw) -> i32;
+    pub fn tbio_aof_flush(file: *mut AofFileRaw) -> i32;
 
-    pub fn lunet_aof_close(file: *mut AofFileRaw) -> i32;
+    pub fn tbio_aof_close(file: *mut AofFileRaw) -> i32;
 
-    pub fn lunet_aof_iter_open(
+    pub fn tbio_aof_iter_open(
         path_data: *const u8,
         path_len: usize,
         out: *mut *mut AofIterRaw,
     ) -> i32;
 
-    pub fn lunet_aof_iter_next(
+    pub fn tbio_aof_iter_next(
         it: *mut AofIterRaw,
         out_data: *mut u8,
         cap: usize,
@@ -63,13 +63,13 @@ unsafe extern "C" {
         out_op: *mut u64,
     ) -> i32;
 
-    pub fn lunet_aof_iter_close(it: *mut AofIterRaw);
+    pub fn tbio_aof_iter_close(it: *mut AofIterRaw);
 
     /// The marker store's per-copy raw facts (read-only, never
     /// classified): the `lunet_locks_nuke` admin tool's view of the
     /// four copies — presence, checksum status, sequence, state code,
     /// identity pair. `out` holds `copies_count` entries (from `geometry`).
-    pub fn lunet_aof_marker_inspect(
+    pub fn tbio_aof_marker_inspect(
         path_data: *const u8,
         path_len: usize,
         out: *mut CopyInfoRaw,
@@ -80,7 +80,7 @@ unsafe extern "C" {
     /// `(node, state)` — the packed identity pair, an explicit operator
     /// action behind the tool's own review gate, never a boot-read
     /// repair.
-    pub fn lunet_aof_marker_format(
+    pub fn tbio_aof_marker_format(
         path_data: *const u8,
         path_len: usize,
         node: u32,
@@ -121,7 +121,7 @@ impl RawFile {
     /// exists; the Zig side takes an exclusive lock on the file.
     pub unsafe fn open(path: &[u8], force_flush: bool) -> Result<Self, i32> {
         let mut file: *mut AofFileRaw = std::ptr::null_mut();
-        let rc = unsafe { lunet_aof_open(path.as_ptr(), path.len(), force_flush as u8, &mut file) };
+        let rc = unsafe { tbio_aof_open(path.as_ptr(), path.len(), force_flush as u8, &mut file) };
         if rc != OK {
             return Err(rc);
         }
@@ -131,7 +131,7 @@ impl RawFile {
     pub fn append(&mut self, record: &[u8]) -> Result<u64, i32> {
         assert!(record.len() <= RECORD_MAX);
         let mut op: u64 = 0;
-        let rc = unsafe { lunet_aof_append(self.file, record.as_ptr(), record.len(), &mut op) };
+        let rc = unsafe { tbio_aof_append(self.file, record.as_ptr(), record.len(), &mut op) };
         if rc != OK {
             return Err(rc);
         }
@@ -139,7 +139,7 @@ impl RawFile {
     }
 
     pub fn flush(&mut self) -> Result<(), i32> {
-        let rc = unsafe { lunet_aof_flush(self.file) };
+        let rc = unsafe { tbio_aof_flush(self.file) };
         if rc != OK {
             return Err(rc);
         }
@@ -147,7 +147,7 @@ impl RawFile {
     }
 
     pub fn close(mut self) -> Result<(), i32> {
-        let rc = unsafe { lunet_aof_close(self.file) };
+        let rc = unsafe { tbio_aof_close(self.file) };
         self.file = std::ptr::null_mut();
         std::mem::forget(self);
         if rc != OK {
@@ -161,7 +161,7 @@ impl Drop for RawFile {
     fn drop(&mut self) {
         if !self.file.is_null() {
             unsafe {
-                let _ = lunet_aof_close(self.file);
+                let _ = tbio_aof_close(self.file);
             }
         }
     }
@@ -187,7 +187,7 @@ impl RawIter {
     /// `path` must be a valid UTF-8 path to an existing AOF file.
     pub unsafe fn open(path: &[u8]) -> Result<Self, i32> {
         let mut it: *mut AofIterRaw = std::ptr::null_mut();
-        let rc = unsafe { lunet_aof_iter_open(path.as_ptr(), path.len(), &mut it) };
+        let rc = unsafe { tbio_aof_iter_open(path.as_ptr(), path.len(), &mut it) };
         if rc != OK {
             return Err(rc);
         }
@@ -201,7 +201,7 @@ impl RawIter {
         let mut len: usize = 0;
         let mut op: u64 = 0;
         let rc =
-            unsafe { lunet_aof_iter_next(self.it, buf.as_mut_ptr(), buf.len(), &mut len, &mut op) };
+            unsafe { tbio_aof_iter_next(self.it, buf.as_mut_ptr(), buf.len(), &mut len, &mut op) };
         if rc == 0 {
             return Ok(None);
         }
@@ -217,7 +217,7 @@ impl RawIter {
 
 impl Drop for RawIter {
     fn drop(&mut self) {
-        unsafe { lunet_aof_iter_close(self.it) };
+        unsafe { tbio_aof_iter_close(self.it) };
     }
 }
 

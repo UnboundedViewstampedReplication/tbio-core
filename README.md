@@ -28,14 +28,14 @@ fsynced once on the shutdown generation — not the VSR journal, and never a sub
 
 Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for the third):
 
-- **The AOF family** — `lunet_aof_open` (with the optional `force_flush` knob),
-  `lunet_aof_append`, `lunet_aof_flush`, `lunet_aof_close`, and the reader
-  `lunet_aof_iter_open` / `lunet_aof_iter_next` / `lunet_aof_iter_close`. Each entry is a fixed
+- **The AOF family** — `tbio_aof_open` (with the optional `force_flush` knob),
+  `tbio_aof_append`, `tbio_aof_flush`, `tbio_aof_close`, and the reader
+  `tbio_aof_iter_open` / `tbio_aof_iter_next` / `tbio_aof_iter_close`. Each entry is a fixed
   u128 magic plus the full Prepare message, Aegis-checksummed per entry and chained across
   entries (`parent` → previous checksum), with the chain validated on read.
-- **The lifecycle-marker family** — `lunet_aof_marker_geometry`, `lunet_aof_marker_write`,
-  `lunet_aof_marker_classify`, `lunet_aof_marker_inspect`, `lunet_aof_marker_format`,
-  `lunet_aof_marker_state_string_offset`. The marker store over the vendored superblock
+- **The lifecycle-marker family** — `tbio_aof_marker_geometry`, `tbio_aof_marker_write`,
+  `tbio_aof_marker_classify`, `tbio_aof_marker_inspect`, `tbio_aof_marker_format`,
+  `tbio_aof_marker_state_string_offset`. The marker store over the vendored superblock
   construction: `constants.superblock_copies` (4) sector-aligned copies of a `SuperBlockHeader` in
   fixed zones of one marker file, each Aegis-checksummed and hash-chained `sequence`/`parent` (a
   torn, misdirected or rotted copy is detectable rather than trusted), quorum writes verified at
@@ -117,20 +117,23 @@ until then, the tags name the evidence, and nothing else.
 
 ## Build and test
 
-```console
-cargo test --manifest-path ext/lunet-locks-aof/Cargo.toml
-```
-
-`build.rs` compiles the Zig cdylib with the repo's mise-pinned Zig
-0.14.1 (`TBIO_ZIG` → `mise which zig` → PATH) and links the
-wrapper against it. The Zig side has its own suite:
+The wrapper and its suites build and test from this repository's root:
 
 ```console
-make -C ext/lunet-locks-aof/zig -f /dev/null 2>/dev/null; mise exec -- zig build test
+cargo test
 ```
 
-run from `ext/lunet-locks-aof/zig/` — 14 tests including upstream's own
-`aof write / read` test against the vendored code.
+`build.rs` compiles the Zig cdylib with the pinned Zig 0.14.1 (`TBIO_ZIG`
+→ `mise which zig` → PATH) and links the wrapper against it. The Zig side
+has its own suite, run from `zig/`:
+
+```console
+zig build test        # 99 tests + 1 skipped, upstream's own `aof write / read` among them
+zig build check-linux # x86_64-linux cross-compile of the WAL backend
+```
+
+Both use the pinned toolchains: Rust `1.96.0` from `rust-toolchain.toml`,
+Zig `0.14.1`. Neither pin moves for a rename.
 
 ## Attribution and licence
 

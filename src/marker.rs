@@ -215,31 +215,30 @@ pub struct Classified {
 }
 
 unsafe extern "C" {
-    fn lunet_aof_marker_geometry(out_copies: *mut usize, out_copy_size: *mut usize) -> i32;
+    fn tbio_aof_marker_geometry(out_copies: *mut usize, out_copy_size: *mut usize) -> i32;
     /// The byte offset of the on-disk state string within one copy zone
     /// (the vendored header's `state_string` field).
-    fn lunet_aof_marker_state_string_offset() -> usize;
-    fn lunet_aof_marker_write(path_data: *const u8, path_len: usize, node: u32, state: u32) -> i32;
-    fn lunet_aof_marker_classify(
+    fn tbio_aof_marker_state_string_offset() -> usize;
+    fn tbio_aof_marker_write(path_data: *const u8, path_len: usize, node: u32, state: u32) -> i32;
+    fn tbio_aof_marker_classify(
         path_data: *const u8,
         path_len: usize,
         out_node: *mut u32,
         out_state: *mut u32,
     ) -> i32;
-    fn lunet_aof_marker_inspect(
+    fn tbio_aof_marker_inspect(
         path_data: *const u8,
         path_len: usize,
         out: *mut crate::ffi::CopyInfoRaw,
     ) -> i32;
-    fn lunet_aof_marker_format(path_data: *const u8, path_len: usize, node: u32, state: u32)
-    -> i32;
+    fn tbio_aof_marker_format(path_data: *const u8, path_len: usize, node: u32, state: u32) -> i32;
 }
 
 /// The marker zone geometry (copy count, per-copy byte size).
 pub fn geometry() -> io::Result<Geometry> {
     let mut copies: usize = 0;
     let mut copy_size: usize = 0;
-    let rc = unsafe { lunet_aof_marker_geometry(&mut copies, &mut copy_size) };
+    let rc = unsafe { tbio_aof_marker_geometry(&mut copies, &mut copy_size) };
     if rc != crate::ffi::OK {
         return Err(io::Error::other(format!("marker geometry FFI code {rc}")));
     }
@@ -251,7 +250,7 @@ pub fn geometry() -> io::Result<Geometry> {
 /// written block reads the state. Reported by the Zig side so no Rust
 /// surface hard-codes the vendored layout.
 pub fn state_string_offset() -> usize {
-    unsafe { lunet_aof_marker_state_string_offset() }
+    unsafe { tbio_aof_marker_state_string_offset() }
 }
 
 /// One lifecycle transition: quorum-write `(identity, state)` into the
@@ -274,7 +273,7 @@ pub fn write(
 ) -> Result<(), i32> {
     let bytes = path.as_os_str().as_encoded_bytes();
     let rc = unsafe {
-        lunet_aof_marker_write(bytes.as_ptr(), bytes.len(), identity.packed(), state.code())
+        tbio_aof_marker_write(bytes.as_ptr(), bytes.len(), identity.packed(), state.code())
     };
     if rc == crate::ffi::OK {
         Ok(())
@@ -297,7 +296,7 @@ pub fn classify(path: &std::path::Path) -> Result<Classified, i32> {
     let mut node: u32 = 0;
     let mut state: u32 = 0;
     let rc =
-        unsafe { lunet_aof_marker_classify(bytes.as_ptr(), bytes.len(), &mut node, &mut state) };
+        unsafe { tbio_aof_marker_classify(bytes.as_ptr(), bytes.len(), &mut node, &mut state) };
     if rc != crate::ffi::OK {
         return Err(rc);
     }
@@ -340,7 +339,7 @@ pub fn inspect(path: &std::path::Path) -> io::Result<Vec<CopyInfo>> {
         geometry.copies
     ];
     let bytes = path.as_os_str().as_encoded_bytes();
-    let rc = unsafe { lunet_aof_marker_inspect(bytes.as_ptr(), bytes.len(), out.as_mut_ptr()) };
+    let rc = unsafe { tbio_aof_marker_inspect(bytes.as_ptr(), bytes.len(), out.as_mut_ptr()) };
     if rc != crate::ffi::OK {
         return Err(io::Error::other(format!(
             "marker inspect FFI code {rc} (0 = absent zones; a missing file reports SERVICE)"
@@ -369,7 +368,7 @@ pub fn format(
 ) -> Result<(), i32> {
     let bytes = path.as_os_str().as_encoded_bytes();
     let rc = unsafe {
-        lunet_aof_marker_format(bytes.as_ptr(), bytes.len(), identity.packed(), state.code())
+        tbio_aof_marker_format(bytes.as_ptr(), bytes.len(), identity.packed(), state.code())
     };
     if rc == crate::ffi::OK {
         Ok(())

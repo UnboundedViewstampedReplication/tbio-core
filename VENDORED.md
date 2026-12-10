@@ -15,7 +15,7 @@ source changes. This supplements, and does not replace, the upstream release
 tag and the eventual fork commit/tag that will own this adapted source tree.
 
 Current source SHA-256:
-`ba8e881fe3342d773eed10aefbc4a81462e97e95c8329d60d7e9026907d507ba`.
+`8bddd18421f7d4aee01b2cb27650dd05242c872705cb6911bd3a543fd0535de6`.
 
 Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
