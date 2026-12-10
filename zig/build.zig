@@ -107,7 +107,7 @@ pub fn build(b: *std.Build) void {
     linux_module.link_libc = true;
 
     const linux_check = b.addStaticLibrary(.{
-        .name = "lunet_locks_aof_linux_check",
+        .name = "tbio_linux_check",
         .root_module = linux_module,
     });
     linux_check.bundle_compiler_rt = true;

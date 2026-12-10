@@ -84,7 +84,7 @@ pub const AofFile = struct {
     op: u64,
     /// The open path, OWNED: the vendored AOF keeps the caller's slice
     /// verbatim, but a C-ABI caller's buffer may die immediately after
-    /// `lunet_aof_open` returns (any FFI host, not just Rust) — the
+    /// `tbio_aof_open` returns (any FFI host, not just Rust) — the
     /// close-time checkpoint stats `self.path`, so the copy must outlive
     /// the handle.
     owned_path: []u8,
@@ -118,7 +118,7 @@ pub const INCOMPATIBLE: i32 = -12;
 /// explicit flushes and at the entry-window cap; non-zero fsyncs after
 /// every append. The path must end in `.aof` and its parent directory must
 /// exist — the caller owns directory creation.
-export fn lunet_aof_open(
+export fn tbio_aof_open(
     path_data: [*]const u8,
     path_len: usize,
     force_flush: u8,
@@ -183,7 +183,7 @@ export fn lunet_aof_open(
 /// entry's checksum), a monotonic op, the current unix-milliseconds
 /// timestamp, and valid Aegis checksums — the exact on-disk shape an
 /// upstream `aof debug` run parses.
-export fn lunet_aof_append(
+export fn tbio_aof_append(
     file: *AofFile,
     data: [*]const u8,
     len: usize,
@@ -236,7 +236,7 @@ export fn lunet_aof_append(
 /// The explicit flush: one fsync through the vendored checkpoint path.
 /// `AOF.checkpoint` hands its completion to `IO.fsync`, which is blocking
 /// in this backend, so the checkpoint completes synchronously.
-export fn lunet_aof_flush(file: *AofFile) i32 {
+export fn tbio_aof_flush(file: *AofFile) i32 {
     return flush(file);
 }
 
@@ -265,7 +265,7 @@ var flush_state = struct {
     done: bool = false,
 }{};
 
-export fn lunet_aof_close(file: *AofFile) i32 {
+export fn tbio_aof_close(file: *AofFile) i32 {
     // Graceful close: the checkpoint flush lands, then the fd releases.
     const rc = flush(file);
     file.aof.close();
@@ -279,7 +279,7 @@ export fn lunet_aof_close(file: *AofFile) i32 {
 /// validation plus the checksum chain, upstream semantics verbatim. One
 /// entry per call; the body bytes land in `out_data` and the entry's op in
 /// `out_op`. Call repeatedly until it reports 0 (end of file).
-export fn lunet_aof_iter_open(
+export fn tbio_aof_iter_open(
     path_data: [*]const u8,
     path_len: usize,
     out: *?*AofIter,
@@ -315,7 +315,7 @@ pub const AofIter = struct {
     entry: aof.AOFEntry align(constants.sector_size) = undefined,
 };
 
-export fn lunet_aof_iter_next(
+export fn tbio_aof_iter_next(
     it: *AofIter,
     out_data: [*]u8,
     cap: usize,
@@ -340,7 +340,7 @@ export fn lunet_aof_iter_next(
     return 1;
 }
 
-export fn lunet_aof_iter_close(it: *AofIter) void {
+export fn tbio_aof_iter_close(it: *AofIter) void {
     it.iterator.close();
     std.heap.c_allocator.destroy(it);
 }
@@ -367,7 +367,7 @@ export fn lunet_aof_iter_close(it: *AofIter) void {
 /// The marker zone geometry: copy count and per-copy byte size. A C-ABI
 /// host derives its own diagnostic offsets from this (e.g. to rot one copy
 /// in a fault test) instead of hard-coding the vendored layout.
-export fn lunet_aof_marker_geometry(
+export fn tbio_aof_marker_geometry(
     out_copies: ?*usize,
     out_copy_size: ?*usize,
 ) i32 {
@@ -388,7 +388,7 @@ export fn lunet_aof_marker_geometry(
 /// regress the marker; CORRUPT for a different system identifier on an
 /// existing marker (corruption, not an overwrite); SERVICE for every
 /// storage-level failure (quorum lost, fork, I/O).
-export fn lunet_aof_marker_write(
+export fn tbio_aof_marker_write(
     path_data: [*]const u8,
     path_len: usize,
     node: u32,
@@ -415,10 +415,10 @@ export fn lunet_aof_marker_write(
 /// `stopped`/`flushed` → a clean continue under the same identity;
 /// `unflushed` → the running sentinel → a DIRTY bump (one marker write,
 /// durable before the first emission — the host's flush-before-announce
-/// gate is exactly one `lunet_aof_marker_write` call). SERVICE covers
+/// gate is exactly one `tbio_aof_marker_write` call). SERVICE covers
 /// every unreadable-marker shape (no quorum, fork, rotted copies) — the
 /// caller refuses the boot rather than guessing an identity.
-export fn lunet_aof_marker_classify(
+export fn tbio_aof_marker_classify(
     path_data: [*]const u8,
     path_len: usize,
     out_node: *u32,
@@ -463,7 +463,7 @@ fn marker_error(err: anyerror) i32 {
 /// hexdump of a written block reads the state. The offset of the vendored
 /// header's `state_string` field, exported so a C-ABI host never
 /// hard-codes the vendored layout.
-export fn lunet_aof_marker_state_string_offset() usize {
+export fn tbio_aof_marker_state_string_offset() usize {
     return @offsetOf(superblock.SuperBlockHeader, "state_string");
 }
 
@@ -492,7 +492,7 @@ pub const CopyInfo = extern struct {
 /// pair. Missing zones read as `readable = 0` with the remaining fields
 /// zero. A missing file reports SERVICE; the caller distinguishes with
 /// its own existence check.
-export fn lunet_aof_marker_inspect(
+export fn tbio_aof_marker_inspect(
     path_data: [*]const u8,
     path_len: usize,
     out: [*]CopyInfo,
@@ -537,7 +537,7 @@ export fn lunet_aof_marker_inspect(
 /// marker to a different system identifier. INVALID for a state code
 /// outside the lifecycle or a zero identity half; CORRUPT/SERVICE per
 /// the store's refusals.
-export fn lunet_aof_marker_format(
+export fn tbio_aof_marker_format(
     path_data: [*]const u8,
     path_len: usize,
     node: u32,

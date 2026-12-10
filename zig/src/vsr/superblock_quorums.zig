@@ -1,7 +1,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-// The lunet fine-grain log gate (this file's one deviation from the
+// The tbio fine-grain log gate (this file's one deviation from the
 // vendored 0.17.9 source; see VENDORED.md): the per-copy and per-quorum
 // checksum detail this file logs is finest-grain trace, never operator
 // output. Upstream logs every copy of every quorum read, flooding a

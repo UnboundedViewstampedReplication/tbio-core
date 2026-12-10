@@ -12,8 +12,8 @@ relocates every build binary and re-triggers the whole scan tax
 (15-59 seconds per fresh test binary; roughly twenty minutes of scanning
 per full suite for under a minute of test execution). A toolchain move is
 an operator ruling; agents never bump it, and `rustup update` is never run
-on a working checkout. Sibling repos in the lua-lunet family pin the
-same channel so the family shares one non-moving toolchain home.
+on a working checkout. Sibling repositories pin the same channel so the
+family shares one non-moving toolchain home.
 
 ## Release tags
 
@@ -24,5 +24,5 @@ at, so the name identifies the exact commit without dereferencing.
 
 - Tags are annotated and are cut on `main` commits only; a release tag
   names a commit that is on `main`.
-- The legacy `v0.17.9-lunet.*` series predates this convention and remains
-  as published; no new tags follow it.
+- The legacy `v0.17.9-*` tag series predates this convention; no new tags
+  follow it, and no tag from that series is published on this remote.
