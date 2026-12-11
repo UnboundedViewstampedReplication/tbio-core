@@ -2,8 +2,9 @@
 //!
 //! Raw surface; the lifecycle routing lives in the adapter. The marker is
 //! the uVRR I/O obligations' termination chapter's lifecycle marker
-//! (docs/uvrr-io-obligations.md §2-§4 of the termination chapter), stored by the
-//! Zig store's quorum-of-copies construction (`zig/src/marker.zig`): four
+//! (uvr-core's `docs/uvr-io-obligations.md`, §2-§4 of the termination
+//! chapter), stored by the Zig store's quorum-of-copies construction
+//! (`zig/src/marker.zig`): four
 //! fixed sector-aligned Aegis-checksummed copies, hash-chained
 //! sequence/parent, quorum write verified at the `.verify` threshold (3/4)
 //! with forced I/O, quorum read resolving by highest sequence at the
@@ -53,7 +54,7 @@ pub const INCOMPATIBLE: i32 = crate::ffi::INCOMPATIBLE;
 
 /// The node identity the marker carries natively: the pair
 /// `{systemIdentifier, crashCounter}` — the identity law's node identity
-/// (uvrr-core v0.8.0, the boot-gate doc): universally unique, durable
+/// (uvr-core v0.8.0, the boot-gate doc): universally unique, durable
 /// before use, never recycled. BOTH HALVES ARE ONE-INDEXED and zero is
 /// never a legal read of either half — the type refuses it by
 /// construction, so an uninitialised or corrupt pair cannot be spelled.
@@ -68,7 +69,7 @@ pub const INCOMPATIBLE: i32 = crate::ffi::INCOMPATIBLE;
 /// 65536 lives each) is the wire form hosts derive: the halves never
 /// cross the C ABI individually, the pair (packed) does. The packing is
 /// injective on the one-indexed domain — as is the multiplicative
-/// `system * 2^k + crash` band the uvrr-core Lean proof reasons in — so
+/// `system * 2^k + crash` band the uvr-core Lean proof reasons in — so
 /// the no-overlap property transfers between the encodings, and the
 /// packed word's integer order agrees with the pair's lexicographic
 /// order on every valid pair. (The marker's regress guard compares the

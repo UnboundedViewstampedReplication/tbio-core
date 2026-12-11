@@ -1,11 +1,11 @@
-//! Build script: compiles the vendored TigerBeetle AOF (Zig, the pinned
-//! 0.14.1 toolchain wired through the repo's mise setup) into a cdylib and
-//! links the Rust wrapper against it.
+//! Build script: compiles the vendored TigerBeetle AOF (Zig 0.14.1 —
+//! upstream's pin for the 0.17.9 release; this repo has no mise.toml)
+//! into a cdylib and links the Rust wrapper against it.
 //!
 //! Zig resolution order:
 //! 1. `TBIO_ZIG` — an explicit zig binary path;
-//! 2. `mise which zig` (the project's pinned toolchain, see mise.toml);
-//! 3. plain `zig` from PATH (a mise-activated shell provides it).
+//! 2. `mise which zig` (a mise-activated shell provides the pinned zig);
+//! 3. plain `zig` from PATH.
 //!
 //! Incremental: `cargo:rerun-if-changed` covers the whole zig/ tree and the
 //! build script itself; zig's own cache handles source-level increments.
@@ -107,8 +107,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=TBIO_LIB_DIR");
 }
 
-/// Resolve the zig binary: explicit override, then the mise-pinned
-/// toolchain, then PATH.
+/// Resolve the zig binary: explicit override, then a mise-activated
+/// shell's `mise which zig`, then PATH.
 fn locate_zig() -> PathBuf {
     if let Ok(path) = std::env::var("TBIO_ZIG") {
         let path = PathBuf::from(path);

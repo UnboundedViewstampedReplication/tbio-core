@@ -4,9 +4,9 @@ Upstream: [tigerbeetle/tigerbeetle](https://github.com/tigerbeetle/tigerbeetle),
 release tag **0.17.9** (published 2026-07-06), vendored from the pinned ref
 `https://raw.githubusercontent.com/tigerbeetle/tigerbeetle/0.17.9/...`.
 Toolchain: Zig **0.14.1** — upstream's own pinned version (upstream
-`zig/download.sh` pins 0.14.1 for this release); wired through this repo's
-mise setup (`mise.toml: zig = "0.14.1"`), resolved by the wrapper's
-`build.rs` (`mise which zig` → `TBIO_ZIG` override → PATH).
+`zig/download.sh` pins 0.14.1 for this release). This repository has no
+`mise.toml`; the wrapper's `build.rs` resolves the toolchain as
+`TBIO_ZIG` override → `mise which zig` → PATH `zig`.
 
 The current stripped source identity is reproducible with
 `tools/source_hash.sh`: it hashes the sorted `(path, file SHA-256)` list
@@ -15,7 +15,7 @@ source changes. This supplements, and does not replace, the upstream release
 tag and the eventual fork commit/tag that will own this adapted source tree.
 
 Current source SHA-256:
-`8bddd18421f7d4aee01b2cb27650dd05242c872705cb6911bd3a543fd0535de6`.
+`5d3da6943fe172c4b0cd3a75e2550e39aba408315ce4a9bf2682de0f01764893`.
 
 Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
@@ -93,7 +93,7 @@ Deliberately NOT vendored (the dependency web the strip cuts):
 
 ## Provenance evidence
 
-- `mise exec -- zig build test` runs the vendored suite plus the marker
+- `mise exec zig@0.14.1 -- zig build test` runs the vendored suite plus the marker
   store's own fault-model tests (quorum write/read, a rotted or torn copy
   cannot decide the read, a stale copy cannot drag the classification
   back, a single advanced copy without a quorum cannot fake a clean

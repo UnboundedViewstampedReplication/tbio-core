@@ -3,7 +3,8 @@ const std = @import("std");
 // The vendored AOF build: one cdylib exposing the C ABI (src/aof_c.zig),
 // plus a unit-test step running the vendored AOF's own test and the
 // C-ABI bridge tests. The AOF files carry TigerBeetle 0.17.9's pinned
-// toolchain (Zig 0.14.1, see the repo's mise.toml).
+// toolchain (Zig 0.14.1 — upstream's zig/download.sh pin for the 0.17.9
+// release; this repo has no mise.toml).
 //
 // `vsr_options` mirrors upstream build.zig's options module: the vendored
 // config.zig reads the release identity from it.
