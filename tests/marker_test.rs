@@ -133,7 +133,7 @@ fn marker_the_pair_guard_refuses_regress_and_cross_system() {
 
 /// The inspect: a healthy store reads as four present, checksum-valid
 /// copies at the same sequence and state — the raw facts the
-/// `lunet_locks_nuke` admin tool prints, the pair packed in each.
+/// The consumer application's `nuke` tool admin tool prints, the pair packed in each.
 #[test]
 fn marker_inspect_reports_the_healthy_copies_raw() {
     let dir = workdir("inspect");
@@ -158,7 +158,7 @@ fn marker_inspect_reports_the_healthy_copies_raw() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The `lunet_locks_nuke` admin tool's reset: a fresh format at sequence 1 with the named
+/// The the consumer application's `nuke` tool admin tool's reset: a fresh format at sequence 1 with the named
 /// `(systemIdentifier, crashCounter, state)`, over whatever the store
 /// held — an explicit operator action, and the only path that re-seats a
 /// marker to a different system identifier.

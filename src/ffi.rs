@@ -66,7 +66,7 @@ unsafe extern "C" {
     pub fn tbio_aof_iter_close(it: *mut AofIterRaw);
 
     /// The marker store's per-copy raw facts (read-only, never
-    /// classified): the `lunet_locks_nuke` admin tool's view of the
+    /// classified): the the consumer application's `nuke` tool admin tool's view of the
     /// four copies — presence, checksum status, sequence, state code,
     /// identity pair. `out` holds `copies_count` entries (from `geometry`).
     pub fn tbio_aof_marker_inspect(
@@ -75,7 +75,7 @@ unsafe extern "C" {
         out: *mut CopyInfoRaw,
     ) -> i32;
 
-    /// The `lunet_locks_nuke` admin tool's deliberate reset: re-format
+    /// The the consumer application's `nuke` tool admin tool's deliberate reset: re-format
     /// the marker file FRESH at sequence 1 with the named
     /// `(node, state)` — the packed identity pair, an explicit operator
     /// action behind the tool's own review gate, never a boot-read

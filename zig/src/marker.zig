@@ -624,7 +624,7 @@ pub const MarkerStore = struct {
         if (quorum.header.checksum != expected_checksum) return error.WriteFailed;
     }
 
-    /// The `lunet_locks_nuke` admin tool's deliberate reset: a FRESH format at sequence 1 —
+    /// The the consumer application's `nuke` tool admin tool's deliberate reset: a FRESH format at sequence 1 —
     /// four copies of the named `(system, crash, state)`, parent 0, forced
     /// I/O, verify read-back. This is an explicit operator action over
     /// the evidence (confirmed by the tool's own review gate), never a
@@ -1078,7 +1078,7 @@ test "marker: an old-format marker refuses loud" {
     try testing.expectError(error.IncompatibleVersion, reopened.write(3, 9, .stopped));
 }
 
-// The `lunet_locks_nuke` deliberate reset takes the pair and re-seats
+// The the consumer application's `nuke` tool deliberate reset takes the pair and re-seats
 // the marker to a different system identifier — the one path the guard
 // does not govern (an explicit operator action over the evidence).
 test "marker: format re-seats the marker to a named identity" {
