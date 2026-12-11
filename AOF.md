@@ -97,16 +97,18 @@ the LKE1 `.bin` series sharing the directory (the console feed's series,
 
 ## The standby learner wiring
 
-`examples/lease-sequencer`: a node started with `--aof-dir PATH` is the
-standby. It joins at voting weight 0 through the existing
-reconfigure-join learner path (the §10 learner acquisition serves its
-catch-up; the `reconfigure_abi_joins_a_learner_then_leaves_it_at_zero`
-test pins the core path), and every Commit datagram it receives on the
-peer channel — the leader's heartbeat/commit stream plus the commit
-cascades — appends one entry to the active `{epoch}.aof` WITHOUT a forced
-flush (the bytes recorded are the trailer-stripped wire message, exactly
-what the core receives; `examples/lease-sequencer/src/main.rs`,
-`handle_packet`, the `is_commit` branch). The force knob stays OFF for
+`examples/lease-sequencer` in lunet-locks: a node started with
+`--aof-dir PATH` is the standby. It joins at voting weight 0 through the
+existing reconfigure-join learner path (uvr-core's §10 learner
+acquisition, `docs/uvr-protocols.md` §10, serves its catch-up; uvr-core's
+`tests/reconfiguration_plan.rs::learners_come_and_go_in_one_era` pins a
+learner joining and then leaving at weight 0), and every uVRR datagram
+it receives on the peer channel — the leader's heartbeat/commit stream
+plus the commit cascades — appends one entry to the active `{epoch}.aof`
+WITHOUT a forced flush (the bytes recorded are the wire message with the
+peer envelope stripped, exactly what the core receives;
+`examples/lease-sequencer/src/main.rs`, `handle_packet`, the `PEER_VRR`
+branch). The force knob stays OFF for
 this host: the entries ride the AOF's own amortized window, fsync'd when
 the cap fills. An append failure disables the stream for the process and
 logs once — telemetry never poisons the replication path.
@@ -119,12 +121,16 @@ Commits that fold them.
 
 ## Toolchain
 
-Zig is pinned at **0.14.1** in the repo's `mise.toml` (upstream's own pin
-for the 0.17.9 release). `cargo build` of this crate invokes the Zig
-build through `build.rs`: `TBIO_ZIG` override →
-`mise which zig` → PATH `zig`. The cdylib's install name is
-`@rpath/libtbio.dylib`; downstream binaries get the runtime
-rpath via the `links = "tbio"` metadata contract (see the
+This repository has no `mise.toml` — its root pins only the Rust
+toolchain (`rust-toolchain.toml`). The Zig **0.14.1** pin is upstream's
+own: `zig/download.sh` pins 0.14.1 for the 0.17.9 release this tree
+vendors. `cargo build` of this crate invokes the Zig build through
+`build.rs`, which resolves the toolchain in this order: `TBIO_ZIG` (an
+explicit zig binary path) → `mise which zig` (a mise-activated shell) →
+plain `zig` from PATH. To run the Zig suite under the pin without an
+activated shell: `mise exec zig@0.14.1 -- zig build test` from `zig/`. The
+cdylib's install name is `@rpath/libtbio.dylib`; downstream binaries get
+the runtime rpath via the `links = "tbio"` metadata contract (see the
 lease-sequencer's `build.rs`).
 
 ## The honest framing
@@ -134,7 +140,7 @@ disaster recovery of a database: a hash-chained, checksum-validated,
 replayable copy of every committed operation, with `aof recover` able to
 rebuild a cluster from it. This repo's telemetry needs none of that — the
 console feed consumes the 61-byte `LKE1` series. The vendored AOF is
-incubated here because the downstream uvrr-core applications will want
+incubated here because the downstream uvr-core applications will want
 exactly this standby/DR shape: a zero-voting-weight learner streaming the
 leader's commit/heartbeat records into a durable, chain-validated,
 checksummed log — the lease-sequencer is the incubator, not the final

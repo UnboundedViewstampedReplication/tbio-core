@@ -42,7 +42,7 @@ Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for t
   the `.verify` threshold (3/4) and quorum reads from the `.open` threshold (2/4) resolving by
   highest sequence, carrying the uVRR identity pair `{systemIdentifier, crashCounter}` (one-indexed;
   the pair-aware write guard refuses a cross-system overwrite and a regressing crash counter — the
-  identity law, `docs/uvrr-io-obligations.md` in uvrr-core, the termination chapter §4, after
+  identity law, uvr-core's `docs/uvr-io-obligations.md` (the termination chapter §4), after
   Lampson & Sturgis 1979 §5.1, "the good, the complete, or the newest").
 - **The WAL snapshot family** (`wal_c.zig`, over `wal_snapshot.zig`) — `wal_open`,
   `wal_submit`, `wal_durable_submit`, `wal_pump`, `wal_event_fd`, `wal_flush_sync`,
@@ -60,7 +60,7 @@ with the optional force knob, the typed envelope record layer over the raw appen
 
 - **The uVRR contract.** The marker implements the termination chapter's lifecycle marker (the §4
   "quorum of copies" construction) from [uvr-core](https://github.com/UnboundedViewstampedReplication/uvr-core)
-  ([docs/uvrr-io-obligations.md](https://github.com/UnboundedViewstampedReplication/uvr-core/blob/main/docs/uvrr-io-obligations.md)).
+  ([docs/uvr-io-obligations.md](https://github.com/UnboundedViewstampedReplication/uvr-core/blob/main/docs/uvr-io-obligations.md)).
 - **[UnboundedViewstampedReplication/lunet-locks](https://github.com/UnboundedViewstampedReplication/lunet-locks)**, two consumers with
   different halves:
   - `ext/advisory_lock` takes **only the marker store** (`tbio::marker`) for its
@@ -112,7 +112,7 @@ until then, the tags name the evidence, and nothing else.
 | `src/envelope.rs` | The typed telemetry record layer over the raw AOF append |
 | `src/retention.rs` | The `{unixepoch}.aof` retention planner (pure, unit-tested) |
 | `src/ffi.rs` | The raw FFI bindings over the cdylib |
-| `tests/` | Retention TDD + the FFI append/read round-trip smoke |
+| `tests/` | The retention, envelope, and marker suites plus the FFI append/read round-trip smoke |
 | `LICENSE-TigerBeetle` | Upstream Apache-2.0 licence text, verbatim |
 
 ## Build and test
@@ -132,8 +132,12 @@ zig build test        # 99 tests + 1 skipped, upstream's own `aof write / read` 
 zig build check-linux # x86_64-linux cross-compile of the WAL backend
 ```
 
-Both use the pinned toolchains: Rust `1.96.0` from `rust-toolchain.toml`,
-Zig `0.14.1`. Neither pin moves for a rename.
+Both suites use the pinned toolchains: Rust `1.96.0` from
+`rust-toolchain.toml`, and Zig `0.14.1`. This repository has no `mise.toml`
+— the Zig pin is upstream's (`zig/download.sh` pins 0.14.1 for the
+0.17.9 release) — so run the suites under `mise exec zig@0.14.1 -- …`
+(or set `TBIO_ZIG`) when no mise-activated shell provides zig. Neither
+pin moves for a rename.
 
 ## Attribution and licence
 

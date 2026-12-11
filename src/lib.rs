@@ -1,8 +1,10 @@
 //! The safe Rust binding over the vendored TigerBeetle AOF (0.17.9).
 //!
 //! The AOF is TigerBeetle's append-only write-behind log, vendored as
-//! stripped Zig sources (`zig/`) compiled to a cdylib through the repo's
-//! mise-pinned Zig 0.14.1. One entry per appended record, hash-chained by
+//! stripped Zig sources (`zig/`) compiled to a cdylib with the pinned
+//! Zig 0.14.1 (upstream's `zig/download.sh` pin for the 0.17.9 release;
+//! this repo has no `mise.toml`). One entry per appended record,
+//! hash-chained by
 //! Prepare-header checksums, page-cached blocking writes, and an
 //! **optional** durability force: the default (and the standby learner's
 //! setting) is force OFF — amortized buffered writes, fsync on explicit

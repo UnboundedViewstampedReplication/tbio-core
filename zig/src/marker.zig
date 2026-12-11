@@ -7,10 +7,10 @@
 //! `{systemIdentifier, crashCounter}` — one-indexed, zero never a legal
 //! read of either half, the pair-aware write guard refusing a cross-system
 //! overwrite and a regressing crash counter (THE IDENTITY LAW, the boot
-//! gate's provenance: uvrr-core v0.8.0, commit `be29396e`). Its storage is
+//! gate's provenance: uvr-core v0.8.0, commit `be29396e`). Its storage is
 //! the vendored
 //! TigerBeetle superblock construction, applied the way the contract
-//! describes it (docs/uvrr-io-obligations.md, the termination chapter §4,
+//! describes it (uvr-core's docs/uvr-io-obligations.md, the termination chapter §4,
 //! citing Lampson & Sturgis 1979 §5.1, "the good, the complete, or the
 //! newest"):
 //!
@@ -119,10 +119,10 @@ pub const copy_header_bytes = @sizeOf(SuperBlockHeader);
 pub const format_version: u16 = 1;
 
 /// The wire form of the identity pair: the packed u32 NodeId, MSB system,
-/// LSB crash (uvrr-core v0.8.0's packing, 65536 systems × 65536 lives
+/// LSB crash (uvr-core v0.8.0's packing, 65536 systems × 65536 lives
 /// each). The halves never cross the C ABI individually; the packed pair
 /// does. The packing is injective on the one-indexed domain — as is the
-/// multiplicative `system * 2^k + crash` band the uvrr-core proof reasons
+/// multiplicative `system * 2^k + crash` band the uvr-core proof reasons
 /// in — so the no-overlap property transfers between the encodings, and
 /// the packed word's integer order agrees with the pair's lexicographic
 /// order on every valid pair (the guard compares the components, never
