@@ -306,7 +306,7 @@ pub fn classify(path: &std::path::Path) -> Result<Classified, i32> {
 }
 
 /// One copy's raw facts as the store's inspect export reports them: the
-/// `lunet_locks_nuke` admin tool's view of the marker store's four
+/// The consumer application's `nuke` tool admin tool's view of the marker store's four
 /// copies — presence, checksum status, sequence, state code, identity
 /// pair. Pure diagnostics: an inspect never mutates the store.
 pub type CopyInfo = crate::ffi::CopyInfoRaw;
@@ -348,7 +348,7 @@ pub fn inspect(path: &std::path::Path) -> io::Result<Vec<CopyInfo>> {
     Ok(out)
 }
 
-/// The `lunet_locks_nuke` admin tool's deliberate reset: re-format the
+/// The the consumer application's `nuke` tool admin tool's deliberate reset: re-format the
 /// marker file FRESH at sequence 1 with the named `(identity, state)` —
 /// the operator's explicit intent, outside the never-self-heal rule (a
 /// commanded write over a corrupt block is the operator's own call), and

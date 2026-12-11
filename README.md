@@ -59,9 +59,9 @@ with the optional force knob, the typed envelope record layer over the raw appen
 ## Systems it serves
 
 - **The uVRR contract.** The marker implements the termination chapter's lifecycle marker (the §4
-  "quorum of copies" construction) from [uvrr-core](https://github.com/lua-lunet/uvrr-core)
-  ([docs/uvrr-io-obligations.md](https://github.com/lua-lunet/uvrr-core/blob/main/docs/uvrr-io-obligations.md)).
-- **[lua-lunet/lunet-locks](https://github.com/lua-lunet/lunet-locks)**, two consumers with
+  "quorum of copies" construction) from [uvr-core](https://github.com/UnboundedViewstampedReplication/uvr-core)
+  ([docs/uvrr-io-obligations.md](https://github.com/UnboundedViewstampedReplication/uvr-core/blob/main/docs/uvrr-io-obligations.md)).
+- **[UnboundedViewstampedReplication/lunet-locks](https://github.com/UnboundedViewstampedReplication/lunet-locks)**, two consumers with
   different halves:
   - `ext/advisory_lock` takes **only the marker store** (`tbio::marker`) for its
     lifecycle and identity writes: the graceful-stop path drains its own event series, then writes
@@ -87,13 +87,13 @@ double-ring rotating WAL of the lock table), the IO backends, and the
 thin safe Rust wrapper.
 
 It is consumed by, written for, and owned by
-[lunet-locks](https://github.com/lua-lunet/lunet-locks); there is no
+[lunet-locks](https://github.com/UnboundedViewstampedReplication/lunet-locks); there is no
 other consumer. The crate is **alpha and unreleased**: its release tags
 (`YYYY.MM.DD-${sha}`, annotated, cut on `main` only) are alpha tags, and
 anyone depending on this repository accepts that contract — the latest
 alpha tag is the only supported state, no backwards compatibility, no
 migration, and old artefacts are deleted rather than kept alive. When
-lunet-locks itself stabilises, this crate's contract stabilises with it;
+the consumer application itself stabilises, this crate's contract stabilises with it;
 until then, the tags name the evidence, and nothing else.
 
 ## Layout

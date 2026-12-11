@@ -468,7 +468,7 @@ export fn tbio_aof_marker_state_string_offset() usize {
 }
 
 /// One copy's raw facts for the inspect export: everything the
-/// `lunet_locks_nuke` admin tool prints about the marker store's copies.
+/// The consumer application's `nuke` tool admin tool prints about the marker store's copies.
 /// Pure diagnostics — the store itself is never mutated by an inspect.
 pub const CopyInfo = extern struct {
     /// The zone read a full header.
@@ -487,7 +487,7 @@ pub const CopyInfo = extern struct {
 };
 
 /// The marker store's per-copy raw facts (read-only, never
-/// classified): the `lunet_locks_nuke` admin tool's view of the four
+/// classified): the the consumer application's `nuke` tool admin tool's view of the four
 /// copies — presence, checksum status, sequence, state code, identity
 /// pair. Missing zones read as `readable = 0` with the remaining fields
 /// zero. A missing file reports SERVICE; the caller distinguishes with
@@ -529,7 +529,7 @@ export fn tbio_aof_marker_inspect(
     return OK;
 }
 
-/// The `lunet_locks_nuke` admin tool's deliberate reset: re-format the marker file FRESH at
+/// The the consumer application's `nuke` tool admin tool's deliberate reset: re-format the marker file FRESH at
 /// sequence 1 with the named `(node, state)` — four copies,
 /// forced I/O, verify read-back. An explicit operator action (the tool's
 /// own review gate confirms it), never a boot-read repair: no read path
