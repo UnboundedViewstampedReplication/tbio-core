@@ -68,22 +68,21 @@ unsafe extern "C" {
     /// The marker store's per-copy raw facts (read-only, never
     /// classified): the the consumer application's `nuke` tool admin tool's view of the
     /// four copies — presence, checksum status, sequence, state code,
-    /// identity pair. `out` holds `copies_count` entries (from `geometry`).
+    /// opaque 128-bit identity. `out` holds `copies_count` entries (from `geometry`).
     pub fn tbio_aof_marker_inspect(
         path_data: *const u8,
         path_len: usize,
         out: *mut CopyInfoRaw,
     ) -> i32;
 
-    /// The the consumer application's `nuke` tool admin tool's deliberate reset: re-format
-    /// the marker file FRESH at sequence 1 with the named
-    /// `(node, state)` — the packed identity pair, an explicit operator
-    /// action behind the tool's own review gate, never a boot-read
-    /// repair.
+    /// The operator's deliberate reset: re-format the marker file fresh
+    /// at sequence 1 with the named host coordinates, identity, and state.
     pub fn tbio_aof_marker_format(
         path_data: *const u8,
         path_len: usize,
-        node: u32,
+        cluster: u128,
+        system: u16,
+        identity: *const u8,
         state: u32,
     ) -> i32;
 }
@@ -94,15 +93,13 @@ unsafe extern "C" {
 pub struct CopyInfoRaw {
     /// The zone read a full header.
     pub readable: u8,
-    /// The header's checksum verifies (only meaningful when readable).
+    /// The record's checksum verifies (only meaningful when readable).
     pub valid_checksum: u8,
     pub sequence: u64,
     /// The raw lifecycle-state code (may be outside the lifecycle).
     pub state: u32,
-    /// The packed identity pair (MSB system, LSB crash) as the copy
-    /// carries it — a zero half on a checksum-valid copy is corruption
-    /// (the read paths refuse; the inspect reports the raw fact).
-    pub node: u32,
+    /// The opaque 128-bit identity exactly as the copy carries it.
+    pub identity: [u8; 16],
     pub checksum_lo: u64,
     pub checksum_hi: u64,
 }
