@@ -40,6 +40,7 @@ const log = std.log.scoped(.superblock);
 
 pub const Quorums = @import("superblock_quorums.zig").QuorumsType(.{
     .superblock_copies = constants.superblock_copies,
+    .Header = SuperBlockHeader,
 });
 
 pub const SuperBlockVersion: u16 =
@@ -624,23 +625,11 @@ comptime {
     }
 }
 
-/// The size of the entire superblock storage zone.
+/// The marker uses four spaced copies without the vendored superblock's
+/// reserved view-header padding. One sector per copy keeps the zones
+/// aligned and leaves the compact header comfortably below a sector.
+pub const superblock_copy_size = constants.sector_size;
 pub const superblock_zone_size = superblock_copy_size * constants.superblock_copies;
-
-/// Leave enough padding after every superblock copy so that it is feasible, in the future, to
-/// modify the `pipeline_prepare_queue_max` of an existing cluster (up to a maximum of clients_max).
-/// (That is, this space is reserved for potential `view_headers`).
-const superblock_copy_padding: comptime_int = stdx.div_ceil(
-    (constants.clients_max - constants.pipeline_prepare_queue_max) * @sizeOf(vsr.Header),
-    constants.sector_size,
-) * constants.sector_size;
-
-/// The size of an individual superblock header copy, including padding.
-pub const superblock_copy_size = @sizeOf(SuperBlockHeader) + superblock_copy_padding;
-comptime {
-    assert(superblock_copy_padding % constants.sector_size == 0);
-    assert(superblock_copy_size % constants.sector_size == 0);
-}
 
 /// The size of a data file that has an empty grid.
 pub const data_file_size_min =

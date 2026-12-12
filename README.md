@@ -35,15 +35,19 @@ Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for t
   entries (`parent` → previous checksum), with the chain validated on read.
 - **The lifecycle-marker family** — `tbio_aof_marker_geometry`, `tbio_aof_marker_write`,
   `tbio_aof_marker_classify`, `tbio_aof_marker_inspect`, `tbio_aof_marker_format`,
-  `tbio_aof_marker_state_string_offset`. The marker store over the vendored superblock
-  construction: `constants.superblock_copies` (4) sector-aligned copies of a `SuperBlockHeader` in
-  fixed zones of one marker file, each Aegis-checksummed and hash-chained `sequence`/`parent` (a
-  torn, misdirected or rotted copy is detectable rather than trusted), quorum writes verified at
-  the `.verify` threshold (3/4) and quorum reads from the `.open` threshold (2/4) resolving by
-  highest sequence, carrying the uVRR identity pair `{systemIdentifier, crashCounter}` (one-indexed;
-  the pair-aware write guard refuses a cross-system overwrite and a regressing crash counter — the
-  identity law, uvr-core's `docs/uvr-io-obligations.md` (the termination chapter §4), after
-  Lampson & Sturgis 1979 §5.1, "the good, the complete, or the newest").
+  `tbio_aof_marker_state_string_offset`, and `tbio_aof_marker_header_size`. The marker store uses
+  the vendored flexible-quorum construction with four sector-aligned copies of a compact
+  112-byte bespoke record. Each copy is Aegis-checksummed with its `copy` field excluded and
+  hash-chained by `sequence`/`parent` (a torn, misdirected, or rotted copy is detectable rather
+  than trusted). Writes verify at the `.verify` threshold (3/4); reads resolve by highest sequence
+  at the `.open` threshold (2/4). The host supplies the numeric cluster identifier and system
+  identifier, both checked on every read and write, plus an opaque 128-bit identity preserved
+  byte-for-byte. The record carries the lifecycle state and its readable state string; the
+  clean-stop era/view companion remains a separate record. The checksum is validated before the
+  format tag, so an old version with a stale checksum is corruption, while a coherent old-format
+  record is refused as incompatible. Format version 2 has no migration or compatibility path
+  (uvr-core's termination chapter §4; Lampson & Sturgis 1979 §5.1, "the good, the complete, or the
+  newest").
 - **The WAL snapshot family** (`wal_c.zig`, over `wal_snapshot.zig`) — `wal_open`,
   `wal_submit`, `wal_durable_submit`, `wal_pump`, `wal_event_fd`, `wal_flush_sync`,
   `wal_load`, `wal_load_durable`, `wal_status`, `wal_close`, the record exchange
@@ -128,7 +132,7 @@ cargo test
 has its own suite, run from `zig/`:
 
 ```console
-zig build test        # 99 tests + 1 skipped, upstream's own `aof write / read` among them
+zig build test        # vendored suite plus marker fault-model tests
 zig build check-linux # x86_64-linux cross-compile of the WAL backend
 ```
 

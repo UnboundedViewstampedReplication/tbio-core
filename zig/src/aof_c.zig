@@ -346,27 +346,15 @@ export fn tbio_aof_iter_close(it: *AofIter) void {
 }
 
 // ---------------------------------------------------------------------------
-// The lifecycle marker surface (the superblock copies' quorum construction).
+// The lifecycle marker surface.
 //
-// The marker is the uVRR I/O obligations' termination chapter's lifecycle
-// marker (uvr-core's docs/uvr-io-obligations.md §2-§4): `unflushed` (the
-// running sentinel) → `stopped` (termination begins; the wire closed
-// before this write) → `flushed` (the durable-state write completed at the
-// drain point). The storage is the vendored superblock copies
-// construction — `marker.zig` for the details: four fixed sector-aligned
-// Aegis-checksummed copies, hash-chained sequence/parent, quorum write
-// verified at the `.verify` threshold (3/4), quorum read resolving by
-// highest sequence at the `.open` threshold (2/4), forced I/O (the fsync
-// lands before the write reports success).
-//
-// The single-threaded discipline applies verbatim (see the flush flag
-// below): marker calls stay on the caller's thread; no threads are
-// spawned, and every call opens, drives, and closes its own store.
+// Four fixed sector-aligned copies of the compact marker record. Each
+// carries an Aegis checksum with the copy field excluded and a hash-chained
+// sequence/parent pair. Quorum writes verify at 3/4, reads resolve at 2/4
+// by highest sequence, and every successful write is forced durable.
 // ---------------------------------------------------------------------------
 
-/// The marker zone geometry: copy count and per-copy byte size. A C-ABI
-/// host derives its own diagnostic offsets from this (e.g. to rot one copy
-/// in a fault test) instead of hard-coding the vendored layout.
+/// The marker zone geometry: copy count and per-copy byte size.
 export fn tbio_aof_marker_geometry(
     out_copies: ?*usize,
     out_copy_size: ?*usize,
@@ -376,122 +364,90 @@ export fn tbio_aof_marker_geometry(
     return OK;
 }
 
-/// One lifecycle transition: quorum-write `(node, state)` into the
-/// marker file at `path` (creating it, never truncating it), forced I/O,
-/// verify read-back — one completable marker round (the fsync lands
-/// before the call reports success), the act a host completes before its
-/// first emission. `node` is the packed identity pair
-/// {systemIdentifier, crashCounter} (MSB system, LSB crash): the halves
-/// never cross the ABI individually, and a zero half refuses at the edge
-/// (the pair is one-indexed). Returns INVALID for a state code outside
-/// the lifecycle, a zero identity half, or a crash counter that would
-/// regress the marker; CORRUPT for a different system identifier on an
-/// existing marker (corruption, not an overwrite); SERVICE for every
-/// storage-level failure (quorum lost, fork, I/O).
+/// The compact record's byte size, excluding per-copy sector padding.
+export fn tbio_aof_marker_header_size() usize {
+    return @sizeOf(marker.Record);
+}
+
+/// One lifecycle transition. `cluster` and `system` are the host's
+/// coordinates and must match the existing marker. `identity` points to
+/// sixteen opaque bytes, stored verbatim.
 export fn tbio_aof_marker_write(
     path_data: [*]const u8,
     path_len: usize,
-    node: u32,
+    cluster: u128,
+    system: u16,
+    identity: [*]const u8,
     state: u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes) return INVALID;
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
     const marker_state = marker.State.from_code(state) orelse return INVALID;
-    const system = marker.system_of(node);
-    const crash = marker.crash_of(node);
-    if (system == 0 or crash == 0) return INVALID;
+    const host: marker.Host = .{ .cluster = cluster, .system = system };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {
         return marker_error(err);
     };
     defer store.close(std.heap.c_allocator);
-    store.write(system, crash, marker_state) catch |err| return marker_error(err);
+    store.write(host, identity[0..marker.Record.identity_len].*, marker_state) catch |err| {
+        return marker_error(err);
+    };
     return OK;
 }
 
-/// The boot classification: read the marker's working quorum (the
-/// `.open` threshold) and report its `(node, state)` — the packed
-/// identity pair and the lifecycle state. The caller classifies:
-/// `stopped`/`flushed` → a clean continue under the same identity;
-/// `unflushed` → the running sentinel → a DIRTY bump (one marker write,
-/// durable before the first emission — the host's flush-before-announce
-/// gate is exactly one `tbio_aof_marker_write` call). SERVICE covers
-/// every unreadable-marker shape (no quorum, fork, rotted copies) — the
-/// caller refuses the boot rather than guessing an identity.
+/// The boot classification. The host coordinates are checked before the
+/// working quorum is returned; the sixteen identity bytes and lifecycle
+/// state are written to the caller's outputs.
 export fn tbio_aof_marker_classify(
     path_data: [*]const u8,
     path_len: usize,
-    out_node: *u32,
+    cluster: u128,
+    system: u16,
+    out_identity: *[marker.Record.identity_len]u8,
     out_state: *u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes) return INVALID;
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
+    const host: marker.Host = .{ .cluster = cluster, .system = system };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {
         return marker_error(err);
     };
     defer store.close(std.heap.c_allocator);
-    const classified = store.classify() catch |err| return marker_error(err);
-    out_node.* = marker.pack(classified.system, classified.crash);
+    const classified = store.classify(host) catch |err| return marker_error(err);
+    out_identity.* = classified.identity;
     out_state.* = @intFromEnum(classified.state);
     return OK;
 }
 
 fn marker_error(err: anyerror) i32 {
     return switch (err) {
-        error.CrashCounterRegressed => INVALID,
-        // A zero identity half refused at the write's edge (the pair is
-        // one-indexed): the caller's mistake, not the store's.
-        error.ZeroIdentity => INVALID,
-        // A different system identifier on an existing marker:
-        // corruption, not an overwrite — the boot-read law's distinct
-        // code, the host adapter panics on it.
-        error.SystemMismatch => CORRUPT,
-        // An old-format marker is invalid, never converted (legacy-free).
+        error.HostMismatch => CORRUPT,
         error.IncompatibleVersion => INCOMPATIBLE,
-        // Checksum-class corruption (a rotted checksum, or a
-        // checksum-valid copy whose state string disagrees with its
-        // numeric state): the boot-read law's distinct code — the host
-        // adapter panics on it.
         error.ChecksumRot, error.StateStringDisagreement => CORRUPT,
         else => SERVICE,
     };
 }
 
-/// The byte offset of the marker header's on-disk state string (the
-/// fixed-width, space-padded name) within one copy zone: where a raw
-/// hexdump of a written block reads the state. The offset of the vendored
-/// header's `state_string` field, exported so a C-ABI host never
-/// hard-codes the vendored layout.
+/// The byte offset of the marker record's readable state string.
 export fn tbio_aof_marker_state_string_offset() usize {
-    return @offsetOf(superblock.SuperBlockHeader, "state_string");
+    return @offsetOf(marker.Record, "state_string");
 }
 
-/// One copy's raw facts for the inspect export: everything the
-/// The consumer application's `nuke` tool admin tool prints about the marker store's copies.
-/// Pure diagnostics — the store itself is never mutated by an inspect.
+/// One copy's raw facts for the inspect export. Pure diagnostics: the
+/// marker file is never mutated by an inspect.
 pub const CopyInfo = extern struct {
-    /// The zone read a full header.
     readable: u8,
-    /// The header's checksum verifies (only meaningful when readable).
     valid_checksum: u8,
     sequence: u64,
-    /// The raw lifecycle-state code (may be outside the lifecycle).
     state: u32,
-    /// The packed identity pair (MSB system, LSB crash) as the copy
-    /// carries it — a zero half on a checksum-valid copy is corruption
-    /// (the read paths refuse; the inspect reports the raw fact).
-    node: u32,
+    identity: [marker.Record.identity_len]u8,
     checksum_lo: u64,
     checksum_hi: u64,
 };
 
-/// The marker store's per-copy raw facts (read-only, never
-/// classified): the the consumer application's `nuke` tool admin tool's view of the four
-/// copies — presence, checksum status, sequence, state code, identity
-/// pair. Missing zones read as `readable = 0` with the remaining fields
-/// zero. A missing file reports SERVICE; the caller distinguishes with
-/// its own existence check.
+/// Read-only per-copy diagnostics. Missing zones read as zeroes; a missing
+/// file reports SERVICE.
 export fn tbio_aof_marker_inspect(
     path_data: [*]const u8,
     path_len: usize,
@@ -503,7 +459,7 @@ export fn tbio_aof_marker_inspect(
     defer file.close();
 
     const header = std.heap.c_allocator.alignedAlloc(
-        superblock.SuperBlockHeader,
+        marker.Record,
         constants.sector_size,
         1,
     ) catch return SERVICE;
@@ -512,7 +468,7 @@ export fn tbio_aof_marker_inspect(
     for (0..marker.copies_count) |index| {
         const bytes = mem.asBytes(&header[0]);
         const read = file.preadAll(bytes, marker.copy_size * index) catch return SERVICE;
-        if (read < marker.copy_header_bytes) {
+        if (read < @sizeOf(marker.Record)) {
             out[index] = mem.zeroes(CopyInfo);
             continue;
         }
@@ -520,8 +476,8 @@ export fn tbio_aof_marker_inspect(
             .readable = 1,
             .valid_checksum = @intFromBool(header[0].valid_checksum()),
             .sequence = header[0].sequence,
-            .state = header[0].vsr_state.sync_view,
-            .node = marker.pack(header[0].system_identifier, header[0].crash_counter),
+            .state = header[0].state,
+            .identity = header[0].identity,
             .checksum_lo = @truncate(header[0].checksum),
             .checksum_hi = @truncate(header[0].checksum >> 64),
         };
@@ -529,32 +485,29 @@ export fn tbio_aof_marker_inspect(
     return OK;
 }
 
-/// The the consumer application's `nuke` tool admin tool's deliberate reset: re-format the marker file FRESH at
-/// sequence 1 with the named `(node, state)` — four copies,
-/// forced I/O, verify read-back. An explicit operator action (the tool's
-/// own review gate confirms it), never a boot-read repair: no read path
-/// formats over anything, and the reset is the one path that re-seats a
-/// marker to a different system identifier. INVALID for a state code
-/// outside the lifecycle or a zero identity half; CORRUPT/SERVICE per
-/// the store's refusals.
+/// The operator's deliberate reset: format fresh at sequence 1 with the
+/// named host coordinates, identity, and state. No read path formats over
+/// existing evidence.
 export fn tbio_aof_marker_format(
     path_data: [*]const u8,
     path_len: usize,
-    node: u32,
+    cluster: u128,
+    system: u16,
+    identity: [*]const u8,
     state: u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes) return INVALID;
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
     const marker_state = marker.State.from_code(state) orelse return INVALID;
-    const system = marker.system_of(node);
-    const crash = marker.crash_of(node);
-    if (system == 0 or crash == 0) return INVALID;
+    const host: marker.Host = .{ .cluster = cluster, .system = system };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {
         return marker_error(err);
     };
     defer store.close(std.heap.c_allocator);
-    store.format(system, crash, marker_state) catch |err| return marker_error(err);
+    store.format(host, identity[0..marker.Record.identity_len].*, marker_state) catch |err| {
+        return marker_error(err);
+    };
     return OK;
 }
 

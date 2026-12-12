@@ -1,16 +1,15 @@
 //! The C ABI's marker surface, driven end to end from Rust: the quorum
-//! write/read round trip over the native identity pair
-//! `{systemIdentifier, crashCounter}` (one-indexed, zero refused at the
-//! ABI edge, the pair-aware regress guard), and the marker's fault model
-//! — a torn or rotted copy cannot decide the read, a stale copy cannot
-//! drag the classification back, a single advanced copy without a quorum
-//! cannot fake a clean stop. The forged-fork (fail-closed) shape lives in
+//! write/read round trip over the host-supplied cluster/system coordinates
+//! and opaque 128-bit identity, plus the marker's fault model — a torn or
+//! rotted copy cannot decide the read, a stale copy cannot drag the
+//! classification back, and a single advanced copy without a quorum cannot
+//! fake a clean stop. The coherent old-format and forged-fork shapes live in
 //! the Zig store's own tests, which can recompute the vendored checksum.
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tbio::marker::{self, MarkerState, NodeIdentity};
+use tbio::marker::{self, MarkerConfig, MarkerState, NodeIdentity};
 
 fn workdir(name: &str) -> PathBuf {
     let unique = SystemTime::now()
@@ -25,121 +24,155 @@ fn workdir(name: &str) -> PathBuf {
     dir
 }
 
-/// The identity law's shape, pinned before anything touches disk: both
-/// halves are one-indexed, zero is never a legal identity, and the packed
-/// u32 (MSB system, LSB crash — the wire form hosts derive) round-trips
-/// through the pair.
+/// The identity is the host's opaque 128-bit value: every byte matters,
+/// and no host-coordinate meaning is projected out of it.
 #[test]
-fn node_identity_is_one_indexed_and_never_zero() {
-    assert!(
-        NodeIdentity::new(0, 1).is_none(),
-        "a zero system is not an identity"
-    );
-    assert!(
-        NodeIdentity::new(1, 0).is_none(),
-        "a zero counter is not an identity"
-    );
-    assert!(NodeIdentity::new(0, 0).is_none());
+fn node_identity_is_an_opaque_128_bit_value() {
+    let bytes = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+        0xff,
+    ];
+    let identity = NodeIdentity::new(bytes);
+    assert_eq!(identity.to_bytes(), bytes);
+    assert_eq!(NodeIdentity::from_bytes(bytes), identity);
 
-    let identity = NodeIdentity::new(3, 9).expect("a nonzero pair");
-    assert_eq!(identity.system_identifier(), 3);
-    assert_eq!(identity.crash_counter(), 9);
-    assert_eq!(identity.packed(), (3 << 16) | 9);
-    assert_eq!(NodeIdentity::from_packed(identity.packed()), Some(identity));
-
-    // The packed form is MSB system, LSB crash: a hexdump reads the pair
-    // in place. A zero half in the packed word refuses too — bytes
-    // entering from outside get the same validation.
-    assert_eq!(NodeIdentity::from_packed(9), None, "system 0");
-    assert_eq!(NodeIdentity::from_packed(3 << 16), None, "counter 0");
+    // Host coordinates come only from MarkerConfig, never from identity.
+    let config = MarkerConfig::new(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210, 0x1234);
+    assert_eq!(
+        config.cluster_number(),
+        0x0123_4567_89ab_cdef_fedc_ba98_7654_3210
+    );
+    assert_eq!(config.system_identifier(), 0x1234);
+    assert_eq!(identity.to_bytes(), bytes);
 }
 
 #[test]
 fn marker_write_then_classify_round_trips_the_lifecycle() {
     let dir = workdir("roundtrip");
     let path = dir.join("state.superblock");
-    let genesis = NodeIdentity::new(1, 7).expect("identity");
-    let bumped = NodeIdentity::new(1, 8).expect("identity");
+    let config = MarkerConfig::new(7, 3);
+    let identity = NodeIdentity::new([0x01; 16]);
 
-    marker::write(&path, genesis, MarkerState::Unflushed).expect("first write");
+    let geometry = marker::geometry().expect("geometry");
+    assert_eq!(geometry.copies, 4);
     assert_eq!(
-        marker::classify(&path).expect("classify"),
+        marker::header_size(),
+        112,
+        "the deleted vendored payload is absent"
+    );
+    assert_eq!(geometry.copy_size, 4096, "copies remain sector spaced");
+
+    marker::write(&path, config, identity, MarkerState::Unflushed).expect("first write");
+    assert_eq!(
+        marker::classify(&path, config).expect("classify"),
         marker::Classified {
             state: MarkerState::Unflushed,
-            identity: genesis,
+            identity,
         }
     );
-    // The same life (the same crash counter) carries stopped/flushed.
-    marker::write(&path, genesis, MarkerState::Stopped).expect("stopped");
-    marker::write(&path, genesis, MarkerState::Flushed).expect("flushed");
+    // The same identity carries stopped/flushed.
+    marker::write(&path, config, identity, MarkerState::Stopped).expect("stopped");
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("flushed");
     assert_eq!(
-        marker::classify(&path).expect("flushed classification"),
+        marker::classify(&path, config).expect("flushed classification"),
         marker::Classified {
             state: MarkerState::Flushed,
-            identity: genesis,
+            identity,
         }
     );
-    // A later life's bump: the counter strictly advances for the same
-    // system, the sentinel returns.
-    marker::write(&path, bumped, MarkerState::Unflushed).expect("bump writes the running sentinel");
+    // A later host identity replaces the previous one only through a
+    // fresh format (or a deliberate identity transition at the store edge).
+    let next = NodeIdentity::new([0x02; 16]);
+    marker::format(&path, config, next, MarkerState::Unflushed).expect("reset");
     assert_eq!(
-        marker::classify(&path).expect("running sentinel"),
+        marker::classify(&path, config).expect("running sentinel"),
         marker::Classified {
             state: MarkerState::Unflushed,
-            identity: bumped,
+            identity: next,
         }
     );
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The pair-aware write guard: a crash bump strictly advances the counter
-/// for the same system; a regress refuses; a different system identifier
-/// on an existing marker is a corruption refusal (CORRUPT, the panic
-/// class — never an overwrite), whatever counter it claims.
+/// The host's cluster and system identifiers are independent boot guards:
+/// either mismatch refuses without rewriting any copy.
 #[test]
-fn marker_the_pair_guard_refuses_regress_and_cross_system() {
-    let dir = workdir("guard");
+fn marker_the_host_guards_refuse_wrong_cluster_and_system() {
+    let dir = workdir("host-guards");
     let path = dir.join("state.superblock");
-    let nine = NodeIdentity::new(3, 9).expect("identity");
-    let regressed = NodeIdentity::new(3, 8).expect("identity");
-    let foreign_life = NodeIdentity::new(4, 1).expect("identity");
-    let foreign_bump = NodeIdentity::new(4, 10).expect("identity");
+    let config = MarkerConfig::new(7, 3);
+    let identity = NodeIdentity::new([0x5a; 16]);
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("flushed");
+    let before = fs::read(&path).expect("copies before refused writes");
 
-    assert_eq!(marker::write(&path, nine, MarkerState::Flushed), Ok(()));
     assert_eq!(
-        marker::write(&path, regressed, MarkerState::Stopped),
-        Err(-1),
-        "same system, lower counter: a regress, never an overwrite"
-    );
-    assert_eq!(
-        marker::write(&path, foreign_life, MarkerState::Stopped),
+        marker::classify(&path, MarkerConfig::new(8, 3)),
         Err(marker::CORRUPT),
-        "a different system on an existing marker is corruption"
+        "the right state file in the wrong cluster refuses"
     );
     assert_eq!(
-        marker::write(&path, foreign_bump, MarkerState::Stopped),
+        marker::classify(&path, MarkerConfig::new(7, 4)),
         Err(marker::CORRUPT),
-        "even a strictly advancing counter under a foreign system"
+        "the right cluster on the wrong system refuses"
     );
     assert_eq!(
-        marker::classify(&path).expect("the marker is unchanged"),
-        marker::Classified {
-            state: MarkerState::Flushed,
-            identity: nine,
-        }
+        marker::write(
+            &path,
+            MarkerConfig::new(8, 3),
+            identity,
+            MarkerState::Stopped
+        ),
+        Err(marker::CORRUPT)
+    );
+    assert_eq!(
+        marker::write(
+            &path,
+            MarkerConfig::new(7, 4),
+            identity,
+            MarkerState::Stopped
+        ),
+        Err(marker::CORRUPT)
+    );
+    assert_eq!(
+        fs::read(&path).expect("copies after refused writes"),
+        before
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The identity survives the C ABI byte-for-byte: all sixteen bytes are
+/// written and read, including zero and high-bit bytes.
+#[test]
+fn marker_the_128_bit_identity_survives_write_read_byte_for_byte() {
+    let dir = workdir("identity-bytes");
+    let path = dir.join("state.superblock");
+    let config = MarkerConfig::new(0, u16::MAX);
+    let bytes = [
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+        0xff,
+    ];
+    let identity = NodeIdentity::new(bytes);
+    marker::write(&path, config, identity, MarkerState::Stopped).expect("write");
+    assert_eq!(
+        marker::classify(&path, config)
+            .expect("read")
+            .identity
+            .to_bytes(),
+        bytes
     );
     fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The inspect: a healthy store reads as four present, checksum-valid
 /// copies at the same sequence and state — the raw facts the
-/// The consumer application's `nuke` tool admin tool prints, the pair packed in each.
+/// The consumer application's `nuke` tool admin tool prints, the identity bytes in each.
 #[test]
 fn marker_inspect_reports_the_healthy_copies_raw() {
     let dir = workdir("inspect");
     let path = dir.join("state.superblock");
-    let identity = NodeIdentity::new(1, 7).expect("identity");
-    marker::write(&path, identity, MarkerState::Flushed).expect("flushed");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("flushed");
 
     let copies = marker::inspect(&path).expect("inspect");
     assert_eq!(copies.len(), 4);
@@ -148,32 +181,30 @@ fn marker_inspect_reports_the_healthy_copies_raw() {
         assert_eq!(copy.valid_checksum, 1, "copy {index} verifies");
         assert_eq!(copy.sequence, 1);
         assert_eq!(
-            copy.node,
-            identity.packed(),
-            "copy {index} carries the pair"
+            copy.identity(),
+            Some(identity),
+            "copy {index} carries the identity"
         );
-        assert_eq!(copy.identity(), Some(identity), "copy {index} decodes");
         assert_eq!(copy.state, MarkerState::Flushed.code());
     }
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The the consumer application's `nuke` tool admin tool's reset: a fresh format at sequence 1 with the named
-/// `(systemIdentifier, crashCounter, state)`, over whatever the store
-/// held — an explicit operator action, and the only path that re-seats a
-/// marker to a different system identifier.
+/// The operator's deliberate reset: a fresh format at sequence 1 with
+/// the named identity, over whatever the store held.
 #[test]
 fn marker_format_resets_the_store_to_a_named_identity() {
     let dir = workdir("format");
     let path = dir.join("state.superblock");
-    let old = NodeIdentity::new(1, 9).expect("identity");
-    let reseat = NodeIdentity::new(2, 3).expect("identity");
+    let config = MarkerConfig::new(7, 3);
+    let old = NodeIdentity::new([1; 16]);
+    let reseat = NodeIdentity::new([2; 16]);
 
-    marker::write(&path, old, MarkerState::Flushed).expect("flushed");
-    marker::write(&path, old, MarkerState::Stopped).expect("stopped");
-    marker::format(&path, reseat, MarkerState::Unflushed).expect("reset");
+    marker::write(&path, config, old, MarkerState::Flushed).expect("flushed");
+    marker::write(&path, config, old, MarkerState::Stopped).expect("stopped");
+    marker::format(&path, config, reseat, MarkerState::Unflushed).expect("reset");
     assert_eq!(
-        marker::classify(&path).expect("the reset identity"),
+        marker::classify(&path, config).expect("the reset identity"),
         marker::Classified {
             state: MarkerState::Unflushed,
             identity: reseat,
@@ -182,15 +213,12 @@ fn marker_format_resets_the_store_to_a_named_identity() {
     let copies = marker::inspect(&path).expect("inspect");
     for copy in copies.iter() {
         assert_eq!(copy.sequence, 1, "the reset formats fresh at sequence 1");
-        assert_eq!(copy.node, reseat.packed());
+        assert_eq!(
+            copy.identity().expect("identity").to_bytes(),
+            reseat.to_bytes()
+        );
         assert_eq!(copy.state, MarkerState::Unflushed.code());
     }
-    // The guard keys on the re-seated system: the old system is now the
-    // foreign one.
-    assert_eq!(
-        marker::write(&path, old, MarkerState::Stopped),
-        Err(marker::CORRUPT)
-    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -198,11 +226,51 @@ fn marker_format_resets_the_store_to_a_named_identity() {
 fn marker_refuses_an_invalid_state() {
     let dir = workdir("refuse-state");
     let path = dir.join("state.superblock");
-    let identity = NodeIdentity::new(1, 1).expect("identity");
-    // (The raw state-code validation lives behind the safe enum; the zero
-    // halves cannot be spelled through the safe pair, and the Zig side's
-    // own edge guard is exercised there.)
-    assert_eq!(marker::write(&path, identity, MarkerState::Flushed), Ok(()));
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
+    // (The raw state-code validation lives behind the safe enum; the Zig
+    // side's own edge guard is exercised there.)
+    assert_eq!(
+        marker::write(&path, config, identity, MarkerState::Flushed),
+        Ok(())
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// THE BOOT-READ LAW takes precedence over the format tag: merely
+/// rewinding the version leaves a stale checksum, which must refuse as
+/// CORRUPT. The bytes stand unchanged after the refusal.
+#[test]
+fn marker_an_old_version_with_a_stale_checksum_is_corrupt() {
+    let dir = workdir("old-format-stale-checksum");
+    let path = dir.join("state.superblock");
+    let config = MarkerConfig::new(7, 3);
+    let identity = NodeIdentity::new([0x33; 16]);
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("write");
+    let geometry = marker::geometry().expect("geometry");
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("marker file");
+        for slot in 0..geometry.copies {
+            file.seek(SeekFrom::Start((geometry.copy_size * slot + 0x22) as u64))
+                .expect("seek version");
+            file.write_all(&1u16.to_le_bytes())
+                .expect("write old version");
+        }
+    }
+    let before = fs::read(&path).expect("bytes before old-format refusal");
+    assert_eq!(marker::classify(&path, config), Err(marker::CORRUPT));
+    assert_eq!(
+        marker::write(&path, config, identity, MarkerState::Stopped),
+        Err(marker::CORRUPT)
+    );
+    assert_eq!(
+        fs::read(&path).expect("bytes after old-format refusal"),
+        before
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -216,9 +284,10 @@ fn marker_a_rotted_copy_refuses_loud_and_is_never_healed() {
     let path = dir.join("state.superblock");
     let geometry = marker::geometry().expect("geometry");
     assert_eq!(geometry.copies, 4);
-    let identity = NodeIdentity::new(1, 5).expect("identity");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
 
-    marker::write(&path, identity, MarkerState::Flushed).expect("flushed");
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("flushed");
     {
         use std::io::{Seek, SeekFrom, Write};
         let mut file = fs::OpenOptions::new()
@@ -227,12 +296,14 @@ fn marker_a_rotted_copy_refuses_loud_and_is_never_healed() {
             .expect("marker file");
         file.seek(SeekFrom::Start((geometry.copy_size * 2) as u64))
             .expect("seek copy 2");
-        file.write_all(&[0xA5; 4096]).expect("rot copy 2");
+        let mut garbage = vec![0xA5; marker::header_size()];
+        garbage[0x22..0x24].copy_from_slice(&2u16.to_le_bytes());
+        file.write_all(&garbage).expect("rot copy 2");
     }
     let before = fs::read(&path).expect("the copies file");
-    assert_eq!(marker::classify(&path), Err(marker::CORRUPT));
+    assert_eq!(marker::classify(&path, config), Err(marker::CORRUPT));
     assert_eq!(
-        marker::write(&path, identity, MarkerState::Stopped),
+        marker::write(&path, config, identity, MarkerState::Stopped),
         Err(marker::CORRUPT)
     );
     let after = fs::read(&path).expect("the copies file");
@@ -252,7 +323,7 @@ fn marker_a_rotted_copy_refuses_loud_and_is_never_healed() {
         } else {
             assert_eq!(copy.valid_checksum, 1);
             assert_eq!(copy.sequence, 1);
-            assert_eq!(copy.node, identity.packed());
+            assert_eq!(copy.identity(), Some(identity));
             assert_eq!(copy.state, MarkerState::Flushed.code());
         }
     }
@@ -267,11 +338,12 @@ fn marker_a_stale_copy_cannot_drag_the_classification_back() {
     let dir = workdir("stale");
     let path = dir.join("state.superblock");
     let geometry = marker::geometry().expect("geometry");
-    let identity = NodeIdentity::new(1, 5).expect("identity");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
 
-    marker::write(&path, identity, MarkerState::Unflushed).expect("sentinel");
+    marker::write(&path, config, identity, MarkerState::Unflushed).expect("sentinel");
     let stale = read_copy(&path, 1, geometry);
-    marker::write(&path, identity, MarkerState::Flushed).expect("the stop's flush");
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("the stop's flush");
     {
         use std::io::{Seek, SeekFrom, Write};
         let mut file = fs::OpenOptions::new()
@@ -283,7 +355,7 @@ fn marker_a_stale_copy_cannot_drag_the_classification_back() {
         file.write_all(&stale).expect("restore the stale copy");
     }
     assert_eq!(
-        marker::classify(&path).expect("the advanced quorum decides"),
+        marker::classify(&path, config).expect("the advanced quorum decides"),
         marker::Classified {
             state: MarkerState::Flushed,
             identity,
@@ -292,9 +364,8 @@ fn marker_a_stale_copy_cannot_drag_the_classification_back() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// One copy's leading zone bytes (the header lives at the zone start;
-/// `copy_size` also carries the zone's reserved padding). Reads never
-/// cross into the next copy: the copy zones are `copy_size` apart.
+/// One copy's compact record. Reads never cross into the next copy: the
+/// copy zones are `copy_size` apart.
 fn read_copy(path: &std::path::Path, slot: usize, geometry: marker::Geometry) -> Vec<u8> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = fs::OpenOptions::new()
@@ -303,7 +374,7 @@ fn read_copy(path: &std::path::Path, slot: usize, geometry: marker::Geometry) ->
         .expect("marker file");
     file.seek(SeekFrom::Start((geometry.copy_size * slot) as u64))
         .expect("seek");
-    let mut header = vec![0u8; 4096.min(geometry.copy_size)];
+    let mut header = vec![0u8; marker::header_size()];
     file.read_exact(&mut header).expect("read copy");
     header
 }
@@ -316,13 +387,14 @@ fn marker_a_single_advanced_copy_cannot_fake_a_clean_stop() {
     let dir = workdir("single-advanced");
     let path = dir.join("state.superblock");
     let geometry = marker::geometry().expect("geometry");
-    let identity = NodeIdentity::new(1, 5).expect("identity");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
 
-    marker::write(&path, identity, MarkerState::Unflushed).expect("sentinel");
+    marker::write(&path, config, identity, MarkerState::Unflushed).expect("sentinel");
     let snapshots: Vec<Vec<u8>> = (1..geometry.copies)
         .map(|slot| read_copy(&path, slot, geometry))
         .collect();
-    marker::write(&path, identity, MarkerState::Stopped).expect("the stop's first write");
+    marker::write(&path, config, identity, MarkerState::Stopped).expect("the stop's first write");
     {
         use std::io::{Seek, SeekFrom, Write};
         let mut file = fs::OpenOptions::new()
@@ -337,7 +409,7 @@ fn marker_a_single_advanced_copy_cannot_fake_a_clean_stop() {
         }
     }
     assert_eq!(
-        marker::classify(&path).expect("the older quorum decides"),
+        marker::classify(&path, config).expect("the older quorum decides"),
         marker::Classified {
             state: MarkerState::Unflushed,
             identity,
@@ -357,7 +429,8 @@ fn marker_the_block_carries_the_readable_state_string() {
     let path = dir.join("state.superblock");
     let geometry = marker::geometry().expect("geometry");
     let offset = marker::state_string_offset();
-    let identity = NodeIdentity::new(1, 7).expect("identity");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
 
     let lifecycle = [
         (MarkerState::Unflushed, "unflushed"),
@@ -365,7 +438,7 @@ fn marker_the_block_carries_the_readable_state_string() {
         (MarkerState::Flushed, "flushed"),
     ];
     for (state, name) in lifecycle {
-        marker::write(&path, identity, state).expect("the transition writes");
+        marker::write(&path, config, identity, state).expect("the transition writes");
         let expected =
             marker::state_string_padded(state.code()).expect("a lifecycle state has a string");
         for slot in 0..geometry.copies {
@@ -403,8 +476,9 @@ fn marker_the_block_carries_the_readable_state_string() {
 fn marker_the_state_string_reads_in_a_hexdump() {
     let dir = workdir("hexdump");
     let path = dir.join("state.superblock");
-    let identity = NodeIdentity::new(1, 5).expect("identity");
-    marker::write(&path, identity, MarkerState::Flushed).expect("flushed");
+    let config = MarkerConfig::new(1, 1);
+    let identity = NodeIdentity::new([1; 16]);
+    marker::write(&path, config, identity, MarkerState::Flushed).expect("flushed");
 
     let bytes = read_copy(&path, 0, marker::geometry().expect("geometry"));
     let offset = marker::state_string_offset();

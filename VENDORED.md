@@ -15,7 +15,7 @@ source changes. This supplements, and does not replace, the upstream release
 tag and the eventual fork commit/tag that will own this adapted source tree.
 
 Current source SHA-256:
-`5d3da6943fe172c4b0cd3a75e2550e39aba408315ce4a9bf2682de0f01764893`.
+`f2d84b5a10e61906cc58d90ec70a921dcbaec6b8fb03487eacdb61ecb949f2d0`.
 
 Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
@@ -43,8 +43,8 @@ byte-identical: files written by this build parse with upstream's
 | `src/vsr.zig` | `zig/src/vsr.zig` | Stripped root module: keep `Version`, `Command`, `Operation`, `Peer`, `BlockReference`, `Checkpoint`, `RegisterRequest/Result`, `BlockRequest`, `UpgradeRequest`, `ReconfigurationRequest/Result` + member helpers, and re-exports (Header, checksum, Release, MessagePool, tigerbeetle, CheckpointState). Drop every replica/client/message-bus/grid/storage/sync/testing re-export — none is referenced by the AOF path. Re-added verbatim from upstream for the marker surface's closure: `member_index`, `Zone` (the vendored superblock's `data_file_size_min` computes the grid padding through it), and `ClientSessions.encode_size` (the superblock's consistency asserts compare against it). |
 | `src/vsr/message_header.zig` | `zig/src/vsr/message_header.zig` | Verbatim. |
 | `src/vsr/checksum.zig` | `zig/src/vsr/checksum.zig` | Verbatim (Aegis-based checksums — the on-disk contract). |
-| `src/vsr/superblock.zig` | `zig/src/vsr/superblock.zig` | Verbatim except: the two `Storage == testing/storage` conditional blocks inside the (lazy) SuperBlock state machine are removed — the vendored build carries no testing corpus. Only `SuperBlockHeader`/`CheckpointState` (the on-wire layout constants and `view_headers_max` sizing assert) are in the compiled closure. |
-| `src/vsr/superblock_quorums.zig` | `zig/src/vsr/superblock_quorums.zig` | Verbatim except: the module-level `log` binding is gated behind the fine-logs build option (the per-copy and per-quorum checksum lines are finest-grain trace, quiet unless `-Dfine-logs` asks; see the file's gate comment and the enforcing census test in `zig/src/aof_c.zig`). |
+| `src/vsr/superblock.zig` | `zig/src/vsr/superblock.zig` | Verbatim except: the two `Storage == testing/storage` conditional blocks inside the (lazy) SuperBlock state machine are removed — the vendored build carries no testing corpus — and the marker copy stride is one sector instead of the vendored reserved view-header padding. The marker's compact record replaces `SuperBlockHeader`; only `CheckpointState` and the vendored quorum geometry remain in the compiled closure. |
+| `src/vsr/superblock_quorums.zig` | `zig/src/vsr/superblock_quorums.zig` | Verbatim quorum rules and thresholds; the header type is injected through `Options.Header` so the same machinery operates on the compact marker record. The module-level `log` binding is gated behind the fine-logs build option (the per-copy and per-quorum checksum lines are finest-grain trace, quiet unless `-Dfine-logs` asks; see the file's gate comment and the enforcing census test in `zig/src/aof_c.zig`). |
 | `src/constants.zig` | `zig/src/constants.zig` | Verbatim. |
 | `src/config.zig` | `zig/src/config.zig` | Verbatim (build-time `vsr_options` provided by this crate's `build.zig`, same fields upstream's `build_vsr_module` sets; values = upstream defaults). |
 | `src/multiversion.zig` | `zig/src/multiversion.zig` | Stripped to the identity types `Release`/`ReleaseTriple` (+ the `ReleaseTriple.parse` test). The `MultiversionOS` re-exec machinery is not vendored — the `Multiversion` vtable, `ReleaseList`, `section_to_macho_cpu`, `MultiversionHeader`, the bundled-binary header/body parsers (`parse_elf`/`parse_macho`/`parse_pe`), and the process-replacement plumbing (`self_exe_path`, `random_wstr`, `wait_for_parent_to_exit`, `execveat`, `open_memory_file`) all exist to re-execute the replica binary at another release, and no AOF code path names any of them. |
@@ -76,15 +76,18 @@ Deliberately NOT vendored (the dependency web the strip cuts):
   header-builder (chain, op, timestamp, Aegis checksums) and the
   optional-force knob wiring.
 - `zig/src/marker.zig` — the lifecycle marker store (the uVRR termination
-  obligations' §4 marker): four fixed sector-aligned copies of a
-  `SuperBlockHeader` in one marker file, hash-chained sequence/parent,
-  quorum write with forced I/O verified at the `.verify` threshold, and
-  the boot classification resolved through the vendored
-  `superblock_quorums.zig` flexible quorums (highest sequence within the
-  `.open` threshold). The marker's identity pair (the system identifier
-  and the crash counter) is explicit in the header; `commit_max` stays
-  zero and `sync_view` is the lifecycle state. All of it is inside the
-  header checksum.
+  obligations' §4 marker): four fixed sector-aligned copies of a compact
+  112-byte record in one marker file, hash-chained sequence/parent, quorum
+  write with forced I/O verified at the `.verify` threshold (3/4), and
+  boot classification resolved through the vendored `superblock_quorums.zig`
+  flexible quorums (highest sequence within the `.open` threshold, 2/4).
+  The deleted vendored checkpoint, VSR state, reserved tail, and view-header
+  suffix have no representation in the marker record. The host supplies the
+  numeric cluster identifier, system identifier, and opaque 128-bit identity;
+  the lifecycle state and its readable string remain checksummed. Format
+  version 2 refuses old-format records without migration, while the
+  boot-read law still validates a copy's checksum before its version tag.
+  The clean-stop era/view companion remains a separate record.
 - `zig/build.zig` — the cdylib + static library + test steps, the
   `vsr_options` module, and the fine-grain log gate (`-Dfine-logs`): the
   `gate_options` module the module root's std.log level pin

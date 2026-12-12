@@ -35,16 +35,15 @@ const quiet_log = struct {
 const stdx = @import("stdx");
 const maybe = stdx.maybe;
 
-const superblock = @import("./superblock.zig");
-const SuperBlockHeader = superblock.SuperBlockHeader;
-
 pub const Options = struct {
     superblock_copies: u8,
+    Header: type,
 };
 
 pub fn QuorumsType(comptime options: Options) type {
     return struct {
         const Quorums = @This();
+        const SuperBlockHeader = options.Header;
 
         const Quorum = struct {
             header: *const SuperBlockHeader,
@@ -183,11 +182,11 @@ pub fn QuorumsType(comptime options: Options) type {
                     continue;
                 }
 
-                if (a.header.vsr_state.replica_id != b.header.vsr_state.replica_id) {
+                if (a.header.replica_id() != b.header.replica_id()) {
                     log.warn("superblock copy={} has replica_id={} instead of {}", .{
                         a.header.copy,
-                        a.header.vsr_state.replica_id,
-                        b.header.vsr_state.replica_id,
+                        a.header.replica_id(),
+                        b.header.replica_id(),
                     });
                     continue;
                 }
@@ -208,11 +207,11 @@ pub fn QuorumsType(comptime options: Options) type {
                 if (a.header.sequence + 1 == b.header.sequence) {
                     assert(a.header.checksum != b.header.checksum);
                     assert(a.header.cluster == b.header.cluster);
-                    assert(a.header.vsr_state.replica_id == b.header.vsr_state.replica_id);
+                    assert(a.header.replica_id() == b.header.replica_id());
 
                     if (a.header.checksum != b.header.parent) {
                         return error.ParentNotConnected;
-                    } else if (!a.header.vsr_state.monotonic(b.header.vsr_state)) {
+                    } else if (!a.header.vsr_state().monotonic(b.header.vsr_state())) {
                         return error.VSRStateNotMonotonic;
                     } else {
                         assert(b.header.valid_checksum());
