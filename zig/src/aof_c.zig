@@ -568,7 +568,6 @@ const census_files = [_]CensusFile{
     .{ .name = "vsr/checksum.zig", .source = @embedFile("vsr/checksum.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/message_header.zig", .source = @embedFile("vsr/message_header.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/superblock_quorums.zig", .source = @embedFile("vsr/superblock_quorums.zig"), .below_warn = 2, .fine_warn = 5 },
-    .{ .name = "io/wal_uring_linux.zig", .source = @embedFile("io/wal_uring_linux.zig"), .below_warn = 0, .fine_warn = 0 },
 };
 
 /// The vendored quorum file: the one source whose warn-level detail is
@@ -577,7 +576,7 @@ const census_quorum_file = "vsr/superblock_quorums.zig";
 
 /// The crate-owned files (not vendored): a raw print in our own code is
 /// a fine-grain site outside every gate.
-const census_owned = [_][]const u8{ "aof_c.zig", "marker.zig", "io.zig", "io/wal_uring_linux.zig" };
+const census_owned = [_][]const u8{ "aof_c.zig", "marker.zig", "io.zig" };
 
 /// One failed census assertion: logged at warn (the runner prints warn
 /// lines, and a Debug-mode cdylib pins its level at warn too), then

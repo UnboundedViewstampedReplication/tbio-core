@@ -63,9 +63,6 @@ with the optional force knob, the typed envelope record layer over the raw appen
   - `examples/lease-sequencer` takes **the AOF** as its flight recorder: the envelope records of
     the node's raw uVRR wire messages are appended through the vendored AOF and replayed by the
     bridge to serve the console UI (`/locks`, `/events`, `/metrics`, `/telemetry/log`).
-  - `ext/advisory_lock`'s `WalSnapshotStore` takes **the WAL snapshot store** as its
-    `StateStore`: the lock table's two-stream double-ring rotating WAL, driven by the libuv
-    loop with zero fsyncs on the steady path and one fsync on the shutdown generation.
 
 ## Ownership and the alpha contract
 
@@ -109,7 +106,7 @@ has its own suite, run from `zig/`:
 
 ```console
 zig build test        # vendored suite plus marker fault-model tests
-zig build check-linux # x86_64-linux cross-compile of the WAL backend
+zig build check-linux # x86_64-linux cross-compile of the C ABI module
 ```
 
 Both suites use the pinned toolchains: Rust `1.96.0` from
