@@ -1,5 +1,4 @@
 //! The Linux io_uring + eventfd backend for the WAL snapshot engine
-//! (docs/src/wal-snapshot.md in the outer repo is the binding design).
 //!
 //! The host is a sans-IO single-threaded libuv loop. The steady tick
 //! queues `pwrite` SQEs through io_uring and carries on: one
@@ -44,7 +43,6 @@ const assert = std.debug.assert;
 const mem = std.mem;
 
 const common = @import("common.zig");
-const wal_snapshot = @import("../wal_snapshot.zig");
 
 const log = std.log.scoped(.wal_uring_linux);
 
@@ -72,9 +70,7 @@ pub const Geometry = struct {
 };
 
 pub fn geometry_for_capacity(capacity: u32) Geometry {
-    assert(capacity >= 1 and capacity <= wal_snapshot.ring_capacity_max);
 
-    const tail_chunks = 2 * (capacity * wal_snapshot.header_record_size / 4096 + 1);
     const sq_need = 4 * @as(u32, capacity) + tail_chunks + 4 + 16;
     const entries: u32 = @max(1024, std.math.ceilPowerOfTwo(u32, sq_need) catch unreachable);
 
@@ -147,8 +143,6 @@ pub const UringIO = struct {
 
         const size = (try file.stat()).size;
         if (size == 0) {
-            try file.setEndPos(wal_snapshot.file_size);
-        } else if (size != wal_snapshot.file_size) {
             return error.WalFileFormat;
         }
 

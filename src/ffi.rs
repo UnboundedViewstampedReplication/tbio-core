@@ -24,11 +24,6 @@ pub const SERVICE: i32 = -7;
 /// adapter can PANIC on it — a bad block is a loud log and a panic,
 /// never a hang, never a clear, never a repair, never a fallback.
 pub const CORRUPT: i32 = -11;
-/// The marker file's format version is not the current one: an
-/// old-format marker is invalid, never converted (the marker format's
-/// bumps are legacy-free). Distinct so the host can tell "you are
-/// pointing at an old-format marker" apart from rot.
-pub const INCOMPATIBLE: i32 = -12;
 
 unsafe extern "C" {
     pub fn tbio_aof_open(

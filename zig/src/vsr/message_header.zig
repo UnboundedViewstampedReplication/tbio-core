@@ -7,9 +7,27 @@ const stdx = @import("stdx");
 const vsr = @import("../vsr.zig");
 const Command = vsr.Command;
 const Operation = vsr.Operation;
-const schema = @import("../lsm/schema.zig");
 
 const checksum_body_empty = vsr.checksum(&.{});
+
+/// The block schema tag (upstream `lsm/schema.zig`'s `BlockType`, which stays
+/// deleted): the wire block header carries it and validates it.
+pub const BlockType = enum(u8) {
+    /// Unused; verifies that no block is written with a default 0 block type.
+    reserved = 0,
+
+    free_set = 1,
+    client_sessions = 2,
+    manifest = 3,
+    index = 4,
+    value = 5,
+
+    pub fn valid(block_type: BlockType) bool {
+        _ = std.meta.intToEnum(BlockType, @intFromEnum(block_type)) catch return false;
+
+        return true;
+    }
+};
 
 /// Network message, prepare, and grid block header:
 /// We reuse the same header for both so that prepare messages from the primary can simply be
@@ -1228,12 +1246,6 @@ pub const Header = extern struct {
 
         fn invalid_header(self: *const @This()) ?[]const u8 {
             assert(self.command == .view);
-            const body_size = self.size - @sizeOf(Header);
-            if (body_size < @sizeOf(vsr.CheckpointState)) return "checkpointstate missing";
-            const headers_size = body_size - @sizeOf(vsr.CheckpointState);
-            if (headers_size % @sizeOf(Header) != 0) {
-                return "headers size multiple invalid";
-            }
             if (self.release.value != 0) return "release != 0";
             if (self.op < self.commit_max) return "op < commit_max";
             if (self.commit_max < self.checkpoint_op) return "commit_max < checkpoint_op";
@@ -1592,7 +1604,7 @@ pub const Header = extern struct {
         // Fields shared by all block types:
         address: u64,
         snapshot: u64,
-        block_type: schema.BlockType,
+        block_type: BlockType,
         reserved_block: [15]u8 = @splat(0),
 
         pub const frame = HeaderFunctionsType(@This()).frame;

@@ -51,11 +51,6 @@ const log = std.log.scoped(.marker);
 pub const copies_count = constants.superblock_copies;
 pub const copy_size = constants.sector_size;
 
-/// The marker's own format version. Version 2 replaces the vendored
-/// superblock payload and packed system/crash identity with the compact
-/// record. Any other version is refused, never converted.
-pub const format_version: u16 = 2;
-
 pub const Host = struct {
     /// The host-assigned numeric cluster identifier.
     cluster: u128,
@@ -71,7 +66,6 @@ pub const Host = struct {
 pub const Record = extern struct {
     checksum: u128 = undefined,
     copy: u16 = 0,
-    version: u16 = format_version,
     sequence: u64 = 0,
     cluster: u128 = 0,
     parent: u128 = 0,
@@ -129,7 +123,6 @@ pub const Record = extern struct {
     pub fn equal(a: *const Record, b: *const Record) bool {
         return std.meta.eql(a.cluster, b.cluster) and
             a.system == b.system and
-            a.version == b.version and
             a.sequence == b.sequence and
             a.parent == b.parent and
             a.state == b.state and
@@ -190,7 +183,6 @@ pub const Error = error{
     InvalidState,
     StateStringDisagreement,
     HostMismatch,
-    IncompatibleVersion,
     Unformatted,
     ChecksumRot,
     FileOpenFailed,
@@ -279,8 +271,7 @@ pub const MarkerStore = struct {
 
             const record = &store.reading[index];
             // THE BOOT-READ LAW: validate the checksum before any
-            // classification logic. A bad checksum on any copy refuses
-            // even when its version tag is also old.
+            // classification logic. A bad checksum on any copy refuses.
             if (!record.valid_checksum()) {
                 log.warn("marker: copy {}/{}: BAD CHECKSUM — the boot read refuses; " ++
                     "the block is never cleared, never repaired, never quorum-decided " ++
@@ -293,18 +284,6 @@ pub const MarkerStore = struct {
                     record.copy,
                 });
                 return error.ChecksumRot;
-            }
-
-            if (record.version != format_version) {
-                log.warn("marker: copy {}/{}: INCOMPATIBLE FORMAT VERSION {} (the marker " ++
-                    "format is {}, legacy-free: an old-format marker is refused, never " ++
-                    "converted) — the boot read refuses", .{
-                    index,
-                    copies_count,
-                    record.version,
-                    format_version,
-                });
-                return error.IncompatibleVersion;
             }
 
             if (record.cluster != host.cluster or record.system != host.system) {
@@ -446,7 +425,6 @@ const Quorums = quorum_type(.{
 
 fn marker_record(host: Host, identity: [16]u8, state: State, sequence: u64, parent: u128) Record {
     var record = mem.zeroes(Record);
-    record.version = format_version;
     record.sequence = sequence;
     record.cluster = host.cluster;
     record.parent = parent;
@@ -519,7 +497,7 @@ test "marker: quorum write and classify round trip across lifecycle transitions"
     try testing.expectEqual(Classified{ .state = .flushed, .identity = identity }, try store.classify(host));
 }
 
-test "marker: wrong cluster and system refuse without conversion" {
+test "marker: wrong cluster and system refuse" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -556,44 +534,12 @@ test "marker: a 128-bit identity survives write/read byte-for-byte" {
 
 test "marker: the copy field is excluded from the checksum" {
     var record = mem.zeroes(Record);
-    record.version = format_version;
     record.checksum = record.calculate_checksum();
     try testing.expect(record.valid_checksum());
     record.copy = 3;
     try testing.expect(record.valid_checksum());
     record.state = 1;
     try testing.expect(!record.valid_checksum());
-}
-
-test "marker: an old-format marker refuses loud and is never converted" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var buf: [std.fs.max_path_bytes]u8 = undefined;
-    const file_path = try tmp_marker_path(&tmp, &buf);
-    const host: Host = .{ .cluster = 7, .system = 3 };
-    const identity = [_]u8{0x33} ** 16;
-    {
-        var store = try opened(testing.allocator, file_path);
-        try store.write(host, identity, .flushed);
-        store.close(testing.allocator);
-    }
-
-    var file = try std.fs.cwd().openFile(file_path, .{ .mode = .read_write });
-    defer file.close();
-    for (0..copies_count) |index| {
-        var old: Record = undefined;
-        _ = try file.preadAll(mem.asBytes(&old), copy_size * index);
-        old.version = 1;
-        old.copy = 0;
-        old.checksum = old.calculate_checksum();
-        old.copy = @intCast(index);
-        try file.pwriteAll(mem.asBytes(&old), copy_size * index);
-    }
-
-    var store = try opened(testing.allocator, file_path);
-    defer store.close(testing.allocator);
-    try testing.expectError(error.IncompatibleVersion, store.classify(host));
-    try testing.expectError(error.IncompatibleVersion, store.write(host, identity, .stopped));
 }
 
 test "marker: quorum thresholds remain 2/4 open and 3/4 verify" {

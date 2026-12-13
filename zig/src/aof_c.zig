@@ -26,21 +26,8 @@ const mem = std.mem;
 const aof = @import("aof.zig");
 const constants = @import("constants.zig");
 const marker = @import("marker.zig");
-const superblock = @import("vsr/superblock.zig");
 const vsr = @import("vsr.zig");
-const wal_c = @import("wal_c.zig");
-const wal_canary = @import("wal_canary.zig");
 const io_backend = @import("io.zig");
-
-comptime {
-    // The WAL snapshot store's C ABI: the exports compile and land in
-    // the cdylib with the AOF surface's (the module root is what the
-    // build compiles; the exports are eager from a referenced file).
-    _ = wal_c;
-    // The copy canary's export rides the same surface (see
-    // wal_canary.zig: the cross-ABI interop proof).
-    _ = wal_canary;
-}
 
 const AOF = aof.AOFType(io_backend.IO);
 const Header = vsr.Header;
@@ -105,11 +92,6 @@ pub const SERVICE: i32 = -7;
 /// adapter can PANIC on it — a bad block is a loud log and a panic,
 /// never a hang, never a clear, never a repair, never a fallback.
 pub const CORRUPT: i32 = -11;
-/// The marker file's format version is not the current one: an
-/// old-format marker is invalid, never converted (the marker format's
-/// bumps are legacy-free). Distinct so the host can tell "you are
-/// pointing at an old-format marker" apart from rot.
-pub const INCOMPATIBLE: i32 = -12;
 
 /// Open (create or open, never truncate) an AOF file at `path`.
 ///
@@ -423,7 +405,6 @@ export fn tbio_aof_marker_classify(
 fn marker_error(err: anyerror) i32 {
     return switch (err) {
         error.HostMismatch => CORRUPT,
-        error.IncompatibleVersion => INCOMPATIBLE,
         error.ChecksumRot, error.StateStringDisagreement => CORRUPT,
         else => SERVICE,
     };
@@ -530,7 +511,6 @@ export fn tbio_aof_marker_format(
 //   the line nor its formatting exists in a closed build). Without the
 //   pin, a Debug-mode cdylib — the build the Rust suite links — prints
 //   every one of them, raw, straight to stderr.
-// - The vendored `vsr/superblock_quorums.zig` carries its own comptime
 //   gate: its per-copy detail is trace, not operator output, and the
 //   test runner the `zig build test` step uses prints warn-level lines
 //   through the runner's own log fn (the module root's pin cannot
@@ -567,20 +547,14 @@ const census_files = [_]CensusFile{
     .{ .name = "constants.zig", .source = @embedFile("constants.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "io.zig", .source = @embedFile("io.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "io/common.zig", .source = @embedFile("io/common.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "lsm/schema.zig", .source = @embedFile("lsm/schema.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "marker.zig", .source = @embedFile("marker.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "message_pool.zig", .source = @embedFile("message_pool.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "multiversion.zig", .source = @embedFile("multiversion.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "stack.zig", .source = @embedFile("stack.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "tigerbeetle.zig", .source = @embedFile("tigerbeetle.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr.zig", .source = @embedFile("vsr.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/checksum.zig", .source = @embedFile("vsr/checksum.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/message_header.zig", .source = @embedFile("vsr/message_header.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "vsr/superblock.zig", .source = @embedFile("vsr/superblock.zig"), .below_warn = 8, .fine_warn = 0 },
     .{ .name = "vsr/superblock_quorums.zig", .source = @embedFile("vsr/superblock_quorums.zig"), .below_warn = 2, .fine_warn = 5 },
-    .{ .name = "wal_c.zig", .source = @embedFile("wal_c.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "wal_canary.zig", .source = @embedFile("wal_canary.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "wal_snapshot.zig", .source = @embedFile("wal_snapshot.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "io/wal_uring_linux.zig", .source = @embedFile("io/wal_uring_linux.zig"), .below_warn = 0, .fine_warn = 0 },
 };
 
@@ -590,7 +564,7 @@ const census_quorum_file = "vsr/superblock_quorums.zig";
 
 /// The crate-owned files (not vendored): a raw print in our own code is
 /// a fine-grain site outside every gate.
-const census_owned = [_][]const u8{ "aof_c.zig", "marker.zig", "io.zig", "wal_c.zig", "wal_canary.zig", "wal_snapshot.zig", "io/wal_uring_linux.zig" };
+const census_owned = [_][]const u8{ "aof_c.zig", "marker.zig", "io.zig", "io/wal_uring_linux.zig" };
 
 /// One failed census assertion: logged at warn (the runner prints warn
 /// lines, and a Debug-mode cdylib pins its level at warn too), then
@@ -617,22 +591,6 @@ fn census_count(source: []const u8, needle: []const u8) usize {
 // run first, before any other file's tests log.
 test {
     if (gate.fine_logs) std.testing.log_level = .debug;
-}
-
-test {
-    // Pulls the WAL snapshot store's engine and its tests into the suite
-    // (the test step is rooted here).
-    _ = @import("wal_snapshot.zig");
-}
-
-test {
-    // Pulls the WAL snapshot store's C ABI and its tests into the suite.
-    _ = @import("wal_c.zig");
-}
-
-test {
-    // Pulls the copy canary and its tests into the suite.
-    _ = @import("wal_canary.zig");
 }
 
 test "the fine-grain log census: every site behind a gate, every gate declared" {

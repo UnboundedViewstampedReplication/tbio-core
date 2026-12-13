@@ -219,7 +219,8 @@ pub const configs = struct {
     pub const default_production = Config{
         .process = .{
             .direct_io = true,
-            .cache_accounts_size_default = @sizeOf(vsr.tigerbeetle.Account) * MiB,
+            // tigerbeetle.zig stays deleted; Account is 128 bytes on disk.
+            .cache_accounts_size_default = 128 * MiB,
             .cache_transfers_size_default = 0,
             .cache_transfers_pending_size_default = 0,
             .verify = true,
@@ -237,7 +238,8 @@ pub const configs = struct {
             .storage_size_limit_default = 1 * GiB,
             .storage_size_limit_max = 1 * GiB,
             .direct_io = false,
-            .cache_accounts_size_default = @sizeOf(vsr.tigerbeetle.Account) * 256,
+            // tigerbeetle.zig stays deleted; Account is 128 bytes on disk.
+            .cache_accounts_size_default = 128 * 256,
             .cache_transfers_size_default = 0,
             .cache_transfers_pending_size_default = 0,
             .journal_iops_read_max = 3,

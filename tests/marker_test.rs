@@ -3,8 +3,8 @@
 //! and opaque 128-bit identity, plus the marker's fault model — a torn or
 //! rotted copy cannot decide the read, a stale copy cannot drag the
 //! classification back, and a single advanced copy without a quorum cannot
-//! fake a clean stop. The coherent old-format and forged-fork shapes live in
-//! the Zig store's own tests, which can recompute the vendored checksum.
+//! fake a clean stop. The coherent forged-fork shape lives in the Zig
+//! store's own tests, which can recompute the vendored checksum.
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -233,43 +233,6 @@ fn marker_refuses_an_invalid_state() {
     assert_eq!(
         marker::write(&path, config, identity, MarkerState::Flushed),
         Ok(())
-    );
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-/// THE BOOT-READ LAW takes precedence over the format tag: merely
-/// rewinding the version leaves a stale checksum, which must refuse as
-/// CORRUPT. The bytes stand unchanged after the refusal.
-#[test]
-fn marker_an_old_version_with_a_stale_checksum_is_corrupt() {
-    let dir = workdir("old-format-stale-checksum");
-    let path = dir.join("state.superblock");
-    let config = MarkerConfig::new(7, 3);
-    let identity = NodeIdentity::new([0x33; 16]);
-    marker::write(&path, config, identity, MarkerState::Flushed).expect("write");
-    let geometry = marker::geometry().expect("geometry");
-    {
-        use std::io::{Seek, SeekFrom, Write};
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .expect("marker file");
-        for slot in 0..geometry.copies {
-            file.seek(SeekFrom::Start((geometry.copy_size * slot + 0x22) as u64))
-                .expect("seek version");
-            file.write_all(&1u16.to_le_bytes())
-                .expect("write old version");
-        }
-    }
-    let before = fs::read(&path).expect("bytes before old-format refusal");
-    assert_eq!(marker::classify(&path, config), Err(marker::CORRUPT));
-    assert_eq!(
-        marker::write(&path, config, identity, MarkerState::Stopped),
-        Err(marker::CORRUPT)
-    );
-    assert_eq!(
-        fs::read(&path).expect("bytes after old-format refusal"),
-        before
     );
     fs::remove_dir_all(&dir).unwrap();
 }

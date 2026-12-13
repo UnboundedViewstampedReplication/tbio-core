@@ -2,7 +2,6 @@
 //!
 //! Vendored from TigerBeetle 0.17.9 (`src/vsr.zig`, upstream commit of the
 //! release tag) and stripped to exactly the surface the AOF code path
-//! needs: the wire `Header` and its checksums (vsr/checksum.zig, Aegis),
 //! the `Release` identity types (the pure subset of multiversion.zig), the
 //! process/command enums the header encodes, the `Zone`/`BlockReference`
 //! types constants.zig and schema.zig name, and the MessagePool the AOF's
@@ -29,16 +28,9 @@ pub const ReleaseTriple = multiversion.ReleaseTriple;
 pub const checksum = @import("vsr/checksum.zig").checksum;
 pub const Header = @import("vsr/message_header.zig").Header;
 pub const MessagePool = @import("message_pool.zig").MessagePool;
-pub const tigerbeetle = @import("tigerbeetle.zig");
 
 pub const message_pool = @import("message_pool.zig");
 
-/// The superblock header (vendored `vsr/superblock.zig`), kept for the
-/// `CheckpointState` extern struct the wire header validation names. The
-/// SuperBlock state machine itself is upstream's; only the on-wire layout
-/// types are referenced here.
-const superblock = @import("vsr/superblock.zig");
-pub const CheckpointState = superblock.SuperBlockHeader.CheckpointState;
 
 /// The version of our Viewstamped Replication protocol in use, including customizations.
 /// For backwards compatibility through breaking changes (e.g. upgrading checksums/ciphers).
@@ -343,7 +335,10 @@ pub const Zone = enum {
     grid_padding,
     grid,
 
-    const size_superblock = superblock.superblock_zone_size;
+    // vsr/superblock.zig stays deleted; its superblock_zone_size was
+    // superblock_copy_size * superblock_copies, and superblock_copy_size
+    // is constants.sector_size.
+    const size_superblock = constants.sector_size * constants.superblock_copies;
     const size_wal_headers = constants.journal_size_headers;
     const size_wal_prepares = constants.journal_size_prepares;
     const size_client_replies = constants.client_replies_size;
