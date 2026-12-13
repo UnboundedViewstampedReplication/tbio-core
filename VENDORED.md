@@ -78,9 +78,9 @@ Deliberately NOT vendored (the dependency web the strip cuts):
   The deleted vendored checkpoint, VSR state, reserved tail, and view-header
   suffix have no representation in the marker record. The host supplies the
   numeric cluster identifier, system identifier, and opaque 128-bit identity;
-  the lifecycle state and its readable string remain checksummed. Format
-  version 2 refuses old-format records without migration, while the
-  boot-read law still validates a copy's checksum before its version tag.
+  the lifecycle state and its readable string remain checksummed. The record
+  carries no format version, and the boot-read law validates a copy's
+  checksum before any classification.
   The clean-stop era/view companion remains a separate record.
 - `zig/build.zig` — the cdylib + static library + test steps, the
   `vsr_options` module, and the fine-grain log gate (`-Dfine-logs`): the

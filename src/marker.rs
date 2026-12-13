@@ -6,8 +6,7 @@
 //! verify at the 3/4 quorum threshold with forced I/O; reads resolve at
 //! the 2/4 threshold by highest sequence. THE BOOT-READ LAW: a bad checksum
 //! on any copy refuses with [`CORRUPT`] and the adapter panics; the store
-//! never clears, repairs, or falls back. Old format versions refuse with
-//! [`INCOMPATIBLE`] and are never converted.
+//! never clears, repairs, or falls back.
 
 use std::io;
 use std::num::NonZeroU16;
@@ -15,9 +14,6 @@ use std::num::NonZeroU16;
 /// The FFI code for a readable copy that fails its checksum: the
 /// boot-read law's distinct refusal code.
 pub const CORRUPT: i32 = crate::ffi::CORRUPT;
-
-/// The FFI code for an old-format marker: invalid, never converted.
-pub const INCOMPATIBLE: i32 = crate::ffi::INCOMPATIBLE;
 
 /// The host-assigned marker coordinates. The cluster number is a numeric
 /// environment identifier; the system identifier names the deployment.
@@ -221,9 +217,8 @@ pub fn write(
     }
 }
 
-/// The boot classification. Wrong host coordinates refuse with
-/// [`CORRUPT`]; an old format refuses with [`INCOMPATIBLE`]; a bad copy
-/// refuses with [`CORRUPT`]. The returned identity is byte-for-byte the
+/// The boot classification. Wrong host coordinates or a bad copy refuse
+/// with [`CORRUPT`]. The returned identity is byte-for-byte the
 /// value stored in the working quorum.
 pub fn classify(path: &std::path::Path, config: MarkerConfig) -> Result<Classified, i32> {
     let bytes = path.as_os_str().as_encoded_bytes();

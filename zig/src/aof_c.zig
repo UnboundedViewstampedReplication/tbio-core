@@ -92,11 +92,6 @@ pub const SERVICE: i32 = -7;
 /// adapter can PANIC on it — a bad block is a loud log and a panic,
 /// never a hang, never a clear, never a repair, never a fallback.
 pub const CORRUPT: i32 = -11;
-/// The marker file's format version is not the current one: an
-/// old-format marker is invalid, never converted (the marker format's
-/// bumps are legacy-free). Distinct so the host can tell "you are
-/// pointing at an old-format marker" apart from rot.
-pub const INCOMPATIBLE: i32 = -12;
 
 /// Open (create or open, never truncate) an AOF file at `path`.
 ///
@@ -410,7 +405,6 @@ export fn tbio_aof_marker_classify(
 fn marker_error(err: anyerror) i32 {
     return switch (err) {
         error.HostMismatch => CORRUPT,
-        error.IncompatibleVersion => INCOMPATIBLE,
         error.ChecksumRot, error.StateStringDisagreement => CORRUPT,
         else => SERVICE,
     };
@@ -558,12 +552,15 @@ const census_files = [_]CensusFile{
     .{ .name = "multiversion.zig", .source = @embedFile("multiversion.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "stack.zig", .source = @embedFile("stack.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr.zig", .source = @embedFile("vsr.zig"), .below_warn = 0, .fine_warn = 0 },
+    .{ .name = "vsr/checksum.zig", .source = @embedFile("vsr/checksum.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/message_header.zig", .source = @embedFile("vsr/message_header.zig"), .below_warn = 0, .fine_warn = 0 },
+    .{ .name = "vsr/superblock_quorums.zig", .source = @embedFile("vsr/superblock_quorums.zig"), .below_warn = 2, .fine_warn = 5 },
     .{ .name = "io/wal_uring_linux.zig", .source = @embedFile("io/wal_uring_linux.zig"), .below_warn = 0, .fine_warn = 0 },
 };
 
 /// The vendored quorum file: the one source whose warn-level detail is
 /// fine grain (every copy of every quorum read, logged).
+const census_quorum_file = "vsr/superblock_quorums.zig";
 
 /// The crate-owned files (not vendored): a raw print in our own code is
 /// a fine-grain site outside every gate.

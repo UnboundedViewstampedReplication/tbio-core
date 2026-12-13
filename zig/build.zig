@@ -51,7 +51,7 @@ pub fn build(b: *std.Build) void {
     const cdylib = b.addSharedLibrary(.{
         .name = "tbio",
         .root_module = srcs_module,
-        .version = std.SemanticVersion{ .major = 0, .minor = 1, .patch = 0 },
+        .version = std.SemanticVersion{ .major = 0, .minor = 2, .patch = 0 },
     });
     // Stack-probing codegen (x86_64-linux safety) calls __zig_probe_stack
     // from compiler_rt. Library artifacts do not bundle compiler_rt by

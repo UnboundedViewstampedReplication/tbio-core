@@ -25,6 +25,7 @@ pub const multiversion = @import("multiversion.zig");
 pub const Release = multiversion.Release;
 pub const ReleaseTriple = multiversion.ReleaseTriple;
 
+pub const checksum = @import("vsr/checksum.zig").checksum;
 pub const Header = @import("vsr/message_header.zig").Header;
 pub const MessagePool = @import("message_pool.zig").MessagePool;
 
@@ -334,7 +335,10 @@ pub const Zone = enum {
     grid_padding,
     grid,
 
-    const size_superblock = superblock.superblock_zone_size;
+    // vsr/superblock.zig stays deleted; its superblock_zone_size was
+    // superblock_copy_size * superblock_copies, and superblock_copy_size
+    // is constants.sector_size.
+    const size_superblock = constants.sector_size * constants.superblock_copies;
     const size_wal_headers = constants.journal_size_headers;
     const size_wal_prepares = constants.journal_size_prepares;
     const size_client_replies = constants.client_replies_size;

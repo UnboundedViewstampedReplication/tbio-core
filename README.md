@@ -38,11 +38,10 @@ because its writes are page-cached blocking calls". Files written here parse wit
   at the `.open` threshold (2/4). The host supplies the numeric cluster identifier and system
   identifier, both checked on every read and write, plus an opaque 128-bit identity preserved
   byte-for-byte. The record carries the lifecycle state and its readable state string; the
-  clean-stop era/view companion remains a separate record. The checksum is validated before the
-  format tag, so an old version with a stale checksum is corruption, while a coherent old-format
-  record is refused as incompatible. Format version 2 has no migration or compatibility path
-  (uvr-core's termination chapter §4; Lampson & Sturgis 1979 §5.1, "the good, the complete, or the
-  newest").
+  clean-stop era/view companion remains a separate record. The checksum is validated before any
+  classification logic, so a rotted copy is always corruption. The record carries no format
+  version — there is no old format to refuse (uvr-core's termination chapter §4; Lampson &
+  Sturgis 1979 §5.1, "the good, the complete, or the newest").
 
 The Rust wrapper adds, above the C ABI and not exported through it: the safe `AofFile` surface
 with the optional force knob, the typed envelope record layer over the raw append, and the

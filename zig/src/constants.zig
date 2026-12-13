@@ -234,6 +234,9 @@ comptime {
 pub const message_size_max: u32 = config.cluster.message_size_max;
 pub const message_body_size_max = message_size_max - @sizeOf(vsr.Header);
 
+/// vsr/superblock.zig stays deleted; its on-wire CheckpointState is 1024 bytes.
+pub const checkpoint_state_size = 1024;
+
 comptime {
     // The WAL format requires messages to be a multiple of the sector size.
     assert(message_size_max % sector_size == 0);
@@ -246,7 +249,7 @@ comptime {
 
     assert(message_body_size_max >= @sizeOf(vsr.ReconfigurationRequest));
     assert(message_body_size_max >= @sizeOf(vsr.BlockRequest));
-    assert(message_body_size_max >= @sizeOf(vsr.CheckpointState));
+    assert(message_body_size_max >= checkpoint_state_size);
 }
 
 /// The maximum number of Viewstamped Replication prepare messages that can be inflight at a time.
@@ -310,7 +313,7 @@ comptime {
     assert(view_headers_max >= pipeline_prepare_queue_max + 3);
     assert(view_headers_max <= journal_slot_count);
     assert(view_headers_max <= @divFloor(
-        message_body_size_max - @sizeOf(vsr.CheckpointState),
+        message_body_size_max - checkpoint_state_size,
         @sizeOf(vsr.Header),
     ));
     assert(view_headers_max > view_change_headers_suffix_max);
