@@ -16,7 +16,6 @@ pub fn build(b: *std.Build) void {
     // trace detail — the vendored quorum machinery's per-copy checksum
     // lines, and every log line below `warn` — is quiet unless a build
     // asks for it. See src/aof_c.zig (the module root's level pin and
-    // the enforcing census test) and src/vsr/superblock_quorums.zig.
     const fine_logs = b.option(bool, "fine-logs", "Emit the finest-grain trace detail (quiet unless asked)") orelse false;
 
     const vsr_options = b.addOptions();

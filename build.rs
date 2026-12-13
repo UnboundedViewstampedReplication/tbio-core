@@ -49,7 +49,6 @@ fn main() {
             format!("-Dtarget={target}")
         };
         // The vendored checksum asserts AES hardware at comptime
-        // (vsr/checksum.zig): x86_64 needs aes AND avx for the impl path,
         // aarch64 needs aes alone.
         let cpu_flag = if target.starts_with("x86_64") {
             "-Dcpu=baseline+aes+avx".to_string()

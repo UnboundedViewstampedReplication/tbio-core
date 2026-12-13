@@ -517,7 +517,6 @@ export fn tbio_aof_marker_format(
 //   the line nor its formatting exists in a closed build). Without the
 //   pin, a Debug-mode cdylib — the build the Rust suite links — prints
 //   every one of them, raw, straight to stderr.
-// - The vendored `vsr/superblock_quorums.zig` carries its own comptime
 //   gate: its per-copy detail is trace, not operator output, and the
 //   test runner the `zig build test` step uses prints warn-level lines
 //   through the runner's own log fn (the module root's pin cannot

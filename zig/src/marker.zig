@@ -41,7 +41,6 @@ const posix = std.posix;
 const constants = @import("constants.zig");
 const vsr = @import("vsr.zig");
 const stdx = @import("stdx");
-const quorum_type = @import("vsr/superblock_quorums.zig").QuorumsType;
 
 const log = std.log.scoped(.marker);
 

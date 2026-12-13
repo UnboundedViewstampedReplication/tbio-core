@@ -19,14 +19,9 @@ written with plain blocking page-cached IO — upstream's own comment: "This is 
 O_DIRECT" — and upstream's own file doc states it "borrows durability from the WAL precisely
 because its writes are page-cached blocking calls". Files written here parse with upstream's
 `aof debug` / `aof merge`, and the vendored iterator reads any file upstream wrote; the name
-should not be read as a promise of WAL-grade semantics. What this crate *does* carry since the
-WAL snapshot store is a different animal: the lock table's own rotating snapshot WAL
-(`wal_snapshot.zig`), built on the same vendored primitives, page-cached on the steady path,
-fsynced once on the shutdown generation — not the VSR journal, and never a substitute for it.
 
 ## What the C ABI exposes
 
-Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for the third):
 
 - **The AOF family** — `tbio_aof_open` (with the optional `force_flush` knob),
   `tbio_aof_append`, `tbio_aof_flush`, `tbio_aof_close`, and the reader
@@ -48,13 +43,6 @@ Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for t
   record is refused as incompatible. Format version 2 has no migration or compatibility path
   (uvr-core's termination chapter §4; Lampson & Sturgis 1979 §5.1, "the good, the complete, or the
   newest").
-- **The WAL snapshot family** (`wal_c.zig`, over `wal_snapshot.zig`) — `wal_open`,
-  `wal_submit`, `wal_durable_submit`, `wal_pump`, `wal_event_fd`, `wal_flush_sync`,
-  `wal_load`, `wal_load_durable`, `wal_status`, `wal_close`, the record exchange
-  `wal_record_encode` / `wal_record_decode` / `wal_frame_encode` / `wal_frame_decode`, and
-  `wal_canary_bump_copy` / `wal_canary_fat_bump_copy` (the copy canary). Pointer-only
-  exchanges, caller-owned memory, errno-style refusals; the lock table's two-stream
-  double-ring rotating WAL, driven by the libuv loop.
 
 The Rust wrapper adds, above the C ABI and not exported through it: the safe `AofFile` surface
 with the optional force knob, the typed envelope record layer over the raw append, and the
@@ -81,14 +69,6 @@ with the optional force knob, the typed envelope record layer over the raw appen
 
 ## Ownership and the alpha contract
 
-This crate is vast mostly because TigerBeetle built it: the vendored
-strip, the vendored primitives (`checksum.zig`, the message pool, the
-`vsr` core), and the conventions are upstream's, kept verbatim and
-stripped only where the strips are recorded. What this repository adds
-is a thin surface: the C ABIs (`aof_c.zig`, the WAL snapshot store's
-`wal_c.zig`), the WAL snapshot engine (`wal_snapshot.zig`, the two-stream
-double-ring rotating WAL of the lock table), the IO backends, and the
-thin safe Rust wrapper.
 
 It is consumed by, written for, and owned by
 [lunet-locks](https://github.com/UnboundedViewstampedReplication/lunet-locks); there is no
@@ -106,10 +86,6 @@ until then, the tags name the evidence, and nothing else.
 |---|---|
 | `zig/src/` | The vendored strip (`aof.zig`, `marker.zig`, the vendored `vsr/superblock*.zig`, and the minimal dependency closure; see VENDORED.md) |
 | `zig/src/aof_c.zig` | The C ABI surface over the vendored strip (crate-owned) |
-| `zig/src/wal_snapshot.zig` | The two-stream double-ring rotating WAL: the lock table's snapshot engine (crate-owned) |
-| `zig/src/wal_c.zig` | The WAL snapshot store's C ABI surface (crate-owned) |
-| `zig/src/wal_canary.zig` | The copy canary: the cross-ABI layout/endianness proof (crate-owned) |
-| `zig/src/io/wal_uring_linux.zig` | The Linux io_uring + eventfd backend of the WAL store (crate-owned) |
 | `zig/build.zig` | cdylib + static library + test steps, the `vsr_options` module, the fine-grain log gate, the `check-linux` cross-compile gate |
 | `src/lib.rs` | Safe wrapper: `AofFile` open/append/flush/close with the optional force knob |
 | `src/marker.rs` | The lifecycle marker surface over the vendored superblock copies |
