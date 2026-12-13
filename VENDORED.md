@@ -15,7 +15,7 @@ source changes. This supplements, and does not replace, the upstream release
 tag and the eventual fork commit/tag that will own this adapted source tree.
 
 Current source SHA-256:
-`f2d84b5a10e61906cc58d90ec70a921dcbaec6b8fb03487eacdb61ecb949f2d0`.
+`03e4bf323f614f88a01cc1229d09532c31765833020ff714ad1767a2d00d35b1`.
 
 Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
@@ -42,6 +42,7 @@ byte-identical: files written by this build parse with upstream's
 | `src/aof.zig` | `zig/src/aof.zig` | Keep `AOFEntry`, `AOFType(IO)` (init/close/write/sync/checkpoint/on_fsync/validate/Iterator), the `aof write / read` test. The offline CLI (`main`, `CLIArgs`, `aof recover/debug/merge`), the `merge` function it drives and `ReplayClient` are not vendored — the recovery tooling rides the whole client/message-bus stack and is not the AOF write path. |
 | `src/vsr.zig` | `zig/src/vsr.zig` | Stripped root module: keep `Version`, `Command`, `Operation`, `Peer`, `BlockReference`, `Checkpoint`, `RegisterRequest/Result`, `BlockRequest`, `UpgradeRequest`, `ReconfigurationRequest/Result` + member helpers, and re-exports (Header, checksum, Release, MessagePool, tigerbeetle, CheckpointState). Drop every replica/client/message-bus/grid/storage/sync/testing re-export — none is referenced by the AOF path. Re-added verbatim from upstream for the marker surface's closure: `member_index`, `Zone` (the vendored superblock's `data_file_size_min` computes the grid padding through it), and `ClientSessions.encode_size` (the superblock's consistency asserts compare against it). |
 | `src/vsr/message_header.zig` | `zig/src/vsr/message_header.zig` | Verbatim. |
+| `src/vsr/superblock_quorums.zig` | `zig/src/vsr/superblock_quorums.zig` | The flexible-quorum machinery behind the marker store. Two deviations from upstream 0.17.9: the fine-grain log gate (`-Dfine-logs`; the per-copy and per-quorum checksum detail is trace, never operator output — the call sites stay upstream-shaped, closed builds compile them to nothing), and the deleted parent-link chain: the compact marker record carries no `parent` field, so the `parent=` log fields and the `ParentNotConnected` refusal are excised — checksum validity, the latest-sequence rule, and the monotonic VSR state are the whole chain. |
 | `src/constants.zig` | `zig/src/constants.zig` | Verbatim. |
 | `src/config.zig` | `zig/src/config.zig` | Verbatim (build-time `vsr_options` provided by this crate's `build.zig`, same fields upstream's `build_vsr_module` sets; values = upstream defaults). |
 | `src/multiversion.zig` | `zig/src/multiversion.zig` | Stripped to the identity types `Release`/`ReleaseTriple` (+ the `ReleaseTriple.parse` test). The `MultiversionOS` re-exec machinery is not vendored — the `Multiversion` vtable, `ReleaseList`, `section_to_macho_cpu`, `MultiversionHeader`, the bundled-binary header/body parsers (`parse_elf`/`parse_macho`/`parse_pe`), and the process-replacement plumbing (`self_exe_path`, `random_wstr`, `wait_for_parent_to_exit`, `execveat`, `open_memory_file`) all exist to re-execute the replica binary at another release, and no AOF code path names any of them. |
@@ -72,13 +73,15 @@ Deliberately NOT vendored (the dependency web the strip cuts):
   optional-force knob wiring.
 - `zig/src/marker.zig` — the lifecycle marker store (the uVRR termination
   obligations' §4 marker): four fixed sector-aligned copies of a compact
-  112-byte record in one marker file, hash-chained sequence/parent, quorum
+  96-byte record in one marker file, latest-wins sequence (the lying-disk
+  `parent` chain is deleted — checksum validity, the sequence, the
+  coordinate guard, and the quorum machine carry the marker), quorum
   write with forced I/O verified at the `.verify` threshold (3/4), and
   flexible quorums (highest sequence within the `.open` threshold, 2/4).
-  The deleted vendored checkpoint, VSR state, reserved tail, and view-header
-  suffix have no representation in the marker record. The host supplies the
-  numeric cluster identifier, system identifier, and opaque 128-bit identity;
-  the lifecycle state and its readable string remain checksummed. The record
+  The deleted vendored checkpoint, VSR state, and view-header suffix have
+  no representation in the marker record. The host supplies the numeric
+  cluster identifier, system identifier, and opaque 128-bit identity; the
+  lifecycle state and its readable string remain checksummed. The record
   carries no format version, and the boot-read law validates a copy's
   checksum before any classification.
   The clean-stop era/view companion remains a separate record.

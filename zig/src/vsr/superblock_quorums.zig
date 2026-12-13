@@ -1,15 +1,18 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-// The tbio fine-grain log gate (this file's one deviation from the
-// vendored 0.17.9 source; see VENDORED.md): the per-copy and per-quorum
-// checksum detail this file logs is finest-grain trace, never operator
-// output. Upstream logs every copy of every quorum read, flooding a
-// normal test run (the test runner prints warn-level lines through its
-// own log fn) and every Debug-mode embedder build (the cdylib the Rust
-// suite links). The gate keeps upstream's call sites verbatim; closed
-// (the default, `-Dfine-logs` unset) they compile to nothing — no
-// formatting, no writer — and a build that asks re-opens them.
+// The tbio deviations from the vendored 0.17.9 source (see VENDORED.md):
+// the fine-grain log gate below, and the deleted parent-link chain — the
+// compact marker record carries no `parent` field, so the quorum log
+// lines and the parent-connection refusal are excised (checksum
+// validity, the latest-sequence rule, and the monotonic VSR state are
+// the whole chain). Upstream logs every copy of every quorum read,
+// flooding a normal test run (the test runner prints warn-level lines
+// through its own log fn) and every Debug-mode embedder build (the
+// cdylib the Rust suite links). The gate keeps upstream's call sites
+// verbatim; closed (the default, `-Dfine-logs` unset) they compile to
+// nothing — no formatting, no writer — and a build that asks re-opens
+// them.
 const gate = @import("gate_options");
 const log = if (gate.fine_logs) std.log.scoped(.superblock_quorums) else quiet_log;
 
@@ -68,7 +71,6 @@ pub fn QuorumsType(comptime options: Options) type {
             Fork,
             NotFound,
             QuorumLost,
-            ParentNotConnected,
             ParentSkipped,
             VSRStateNotMonotonic,
         };
@@ -110,8 +112,9 @@ pub fn QuorumsType(comptime options: Options) type {
 
         /// Returns the working superblock according to the quorum with the highest sequence number.
         ///
-        /// * When a member of the parent quorum is still present, verify that the highest quorum is
-        ///   connected.
+        /// * When a stale adjacent-sequence quorum is still present, the highest sequence
+        ///   wins: checksum validity plus the monotonic VSR state is the whole chain now
+        ///   (the compact marker carries no parent link).
         /// * When there are 2 quorums: 1/4 new and 3/4 old, favor the 3/4 old since it is safer to
         ///   repair.
         ///   TODO Re-examine this now that there are no superblock trailers to worry about.
@@ -132,19 +135,17 @@ pub fn QuorumsType(comptime options: Options) type {
 
             for (quorums.slice()) |quorum| {
                 if (quorum.copies.full()) {
-                    log.debug("quorum: checksum={x:0>32} parent={x:0>32} sequence={} count={} " ++
+                    log.debug("quorum: checksum={x:0>32} sequence={} count={} " ++
                         "valid={}", .{
                         quorum.header.checksum,
-                        quorum.header.parent,
                         quorum.header.sequence,
                         quorum.copies.count(),
                         quorum.valid,
                     });
                 } else {
-                    log.warn("quorum: checksum={x:0>32} parent={x:0>32} sequence={} count={} " ++
+                    log.warn("quorum: checksum={x:0>32} sequence={} count={} " ++
                         "valid={}", .{
                         quorum.header.checksum,
-                        quorum.header.parent,
                         quorum.header.sequence,
                         quorum.copies.count(),
                         quorum.valid,
@@ -167,8 +168,7 @@ pub fn QuorumsType(comptime options: Options) type {
             // Even the best copy with the most quorum still has inadequate quorum.
             if (!b.valid) return error.QuorumLost;
 
-            // If a parent quorum is present (either complete or incomplete) it must be connected to
-            // the new working quorum. The parent quorum can exist due to:
+            // A stale adjacent-sequence quorum can still be present due to:
             // - a crash during checkpoint()/view_change() before writing all copies
             // - a lost or misdirected write
             // - a latent sector error that prevented a write
@@ -209,9 +209,7 @@ pub fn QuorumsType(comptime options: Options) type {
                     assert(a.header.cluster == b.header.cluster);
                     assert(a.header.replica_id() == b.header.replica_id());
 
-                    if (a.header.checksum != b.header.parent) {
-                        return error.ParentNotConnected;
-                    } else if (!a.header.vsr_state().monotonic(b.header.vsr_state())) {
+                    if (!a.header.vsr_state().monotonic(b.header.vsr_state())) {
                         return error.VSRStateNotMonotonic;
                     } else {
                         assert(b.header.valid_checksum());
@@ -241,21 +239,20 @@ pub fn QuorumsType(comptime options: Options) type {
 
             if (copy.copy == slot) {
                 log.debug(
-                    "copy: {}/{}: valid checksum={x:0>32} parent={x:0>32} sequence={}",
-                    .{ slot, options.superblock_copies, copy.checksum, copy.parent, copy.sequence },
+                    "copy: {}/{}: valid checksum={x:0>32} sequence={}",
+                    .{ slot, options.superblock_copies, copy.checksum, copy.sequence },
                 );
             } else {
                 // Either the entire copy was misdirected, or just the copy field is corrupted.
                 // We definitely still want to count the copy.
                 // We must just be careful to count it idempotently.
                 log.warn(
-                    "copy: {}/{}: unexpected copy={} checksum={x:0>32} parent={x:0>32} sequence={}",
+                    "copy: {}/{}: unexpected copy={} checksum={x:0>32} sequence={}",
                     .{
                         slot,
                         options.superblock_copies,
                         copy.copy,
                         copy.checksum,
-                        copy.parent,
                         copy.sequence,
                     },
                 );

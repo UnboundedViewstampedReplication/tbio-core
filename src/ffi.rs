@@ -76,7 +76,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u16,
+        system: u128,
         identity: *const u8,
         state: u32,
     ) -> i32;

@@ -37,12 +37,16 @@ fn node_identity_is_an_opaque_128_bit_value() {
     assert_eq!(NodeIdentity::from_bytes(bytes), identity);
 
     // Host coordinates come only from MarkerConfig, never from identity.
-    let config = MarkerConfig::new(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210, 0x1234);
+    // The system coordinate rides at full 128-bit width like the cluster.
+    let config = MarkerConfig::new(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210, 0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de);
     assert_eq!(
         config.cluster_number(),
         0x0123_4567_89ab_cdef_fedc_ba98_7654_3210
     );
-    assert_eq!(config.system_identifier(), 0x1234);
+    assert_eq!(
+        config.system_identifier(),
+        0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de
+    );
     assert_eq!(identity.to_bytes(), bytes);
 }
 
@@ -57,8 +61,8 @@ fn marker_write_then_classify_round_trips_the_lifecycle() {
     assert_eq!(geometry.copies, 4);
     assert_eq!(
         marker::header_size(),
-        112,
-        "the deleted vendored payload is absent"
+        96,
+        "the deleted vendored payload and parent chain are absent"
     );
     assert_eq!(geometry.copy_size, 4096, "copies remain sector spaced");
 
@@ -146,7 +150,7 @@ fn marker_the_host_guards_refuse_wrong_cluster_and_system() {
 fn marker_the_128_bit_identity_survives_write_read_byte_for_byte() {
     let dir = workdir("identity-bytes");
     let path = dir.join("state.superblock");
-    let config = MarkerConfig::new(0, u16::MAX);
+    let config = MarkerConfig::new(0, u128::MAX);
     let bytes = [
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
         0xff,
@@ -260,7 +264,10 @@ fn marker_a_rotted_copy_refuses_loud_and_is_never_healed() {
         file.seek(SeekFrom::Start((geometry.copy_size * 2) as u64))
             .expect("seek copy 2");
         let mut garbage = vec![0xA5; marker::header_size()];
-        garbage[0x22..0x24].copy_from_slice(&2u16.to_le_bytes());
+        // The seat index survives in the rot: the copy field rides at its
+        // offset in the reordered record (76), so the garbage keeps copy
+        // 2's seat number and the checksum is the only thing that fails.
+        garbage[0x4C..0x50].copy_from_slice(&2u32.to_le_bytes());
         file.write_all(&garbage).expect("rot copy 2");
     }
     let before = fs::read(&path).expect("the copies file");

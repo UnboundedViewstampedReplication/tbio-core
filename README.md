@@ -32,11 +32,12 @@ because its writes are page-cached blocking calls". Files written here parse wit
   `tbio_aof_marker_classify`, `tbio_aof_marker_inspect`, `tbio_aof_marker_format`,
   `tbio_aof_marker_state_string_offset`, and `tbio_aof_marker_header_size`. The marker store uses
   the vendored flexible-quorum construction with four sector-aligned copies of a compact
-  112-byte bespoke record. Each copy is Aegis-checksummed with its `copy` field excluded and
-  hash-chained by `sequence`/`parent` (a torn, misdirected, or rotted copy is detectable rather
+  96-byte bespoke record. Each copy is Aegis-checksummed with its `copy` field excluded and
+  carries the latest-wins `sequence` (a torn, misdirected, or rotted copy is detectable rather
   than trusted). Writes verify at the `.verify` threshold (3/4); reads resolve by highest sequence
-  at the `.open` threshold (2/4). The host supplies the numeric cluster identifier and system
-  identifier, both checked on every read and write, plus an opaque 128-bit identity preserved
+  at the `.open` threshold (2/4). The host supplies the cluster and system numbers — the
+  coordinate pair at full 128-bit width — both checked on every read and write, plus an opaque
+  128-bit identity preserved
   byte-for-byte. The record carries the lifecycle state and its readable state string; the
   clean-stop era/view companion remains a separate record. The checksum is validated before any
   classification logic, so a rotted copy is always corruption. The record carries no format

@@ -331,10 +331,23 @@ export fn tbio_aof_iter_close(it: *AofIter) void {
 // The lifecycle marker surface.
 //
 // Four fixed sector-aligned copies of the compact marker record. Each
-// carries an Aegis checksum with the copy field excluded and a hash-chained
-// sequence/parent pair. Quorum writes verify at 3/4, reads resolve at 2/4
+// carries an Aegis checksum with the seat's copy field excluded and the
+// latest-wins sequence. Quorum writes verify at 3/4, reads resolve at 2/4
 // by highest sequence, and every successful write is forced durable.
 // ---------------------------------------------------------------------------
+
+/// The opaque identity crosses the ABI as its sixteen bytes; the record
+/// carries the same bytes as the u128 seat's little-endian image, so the
+/// round trip is byte-for-byte on every host ABI.
+fn identity_from_abi(bytes: *const [marker.Record.identity_len]u8) u128 {
+    return mem.readInt(u128, bytes, .little);
+}
+
+fn identity_to_abi(identity: u128) [marker.Record.identity_len]u8 {
+    var bytes: [marker.Record.identity_len]u8 = undefined;
+    mem.writeInt(u128, &bytes, identity, .little);
+    return bytes;
+}
 
 /// The marker zone geometry: copy count and per-copy byte size.
 export fn tbio_aof_marker_geometry(
@@ -358,7 +371,7 @@ export fn tbio_aof_marker_write(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u16,
+    system: u128,
     identity: [*]const u8,
     state: u32,
 ) i32 {
@@ -371,7 +384,7 @@ export fn tbio_aof_marker_write(
         return marker_error(err);
     };
     defer store.close(std.heap.c_allocator);
-    store.write(host, identity[0..marker.Record.identity_len].*, marker_state) catch |err| {
+    store.write(host, identity_from_abi(identity[0..marker.Record.identity_len]), marker_state) catch |err| {
         return marker_error(err);
     };
     return OK;
@@ -384,7 +397,7 @@ export fn tbio_aof_marker_classify(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u16,
+    system: u128,
     out_identity: *[marker.Record.identity_len]u8,
     out_state: *u32,
 ) i32 {
@@ -397,7 +410,7 @@ export fn tbio_aof_marker_classify(
     };
     defer store.close(std.heap.c_allocator);
     const classified = store.classify(host) catch |err| return marker_error(err);
-    out_identity.* = classified.identity;
+    out_identity.* = identity_to_abi(classified.identity);
     out_state.* = @intFromEnum(classified.state);
     return OK;
 }
@@ -458,7 +471,7 @@ export fn tbio_aof_marker_inspect(
             .valid_checksum = @intFromBool(header[0].valid_checksum()),
             .sequence = header[0].sequence,
             .state = header[0].state,
-            .identity = header[0].identity,
+            .identity = identity_to_abi(header[0].identity),
             .checksum_lo = @truncate(header[0].checksum),
             .checksum_hi = @truncate(header[0].checksum >> 64),
         };
@@ -473,7 +486,7 @@ export fn tbio_aof_marker_format(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u16,
+    system: u128,
     identity: [*]const u8,
     state: u32,
 ) i32 {
@@ -486,7 +499,7 @@ export fn tbio_aof_marker_format(
         return marker_error(err);
     };
     defer store.close(std.heap.c_allocator);
-    store.format(host, identity[0..marker.Record.identity_len].*, marker_state) catch |err| {
+    store.format(host, identity_from_abi(identity[0..marker.Record.identity_len]), marker_state) catch |err| {
         return marker_error(err);
     };
     return OK;

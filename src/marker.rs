@@ -1,15 +1,16 @@
 //! The lifecycle marker surface over four spaced, Aegis-checksummed copies.
 //!
-//! The compact record stores a host-supplied cluster number and system
-//! identifier, an opaque 128-bit identity, the lifecycle state and its
-//! readable string, and the hash-chained sequence/parent pair. Writes
+//! The compact record stores a host-supplied coordinate pair (cluster and
+//! system numbers, both at full 128-bit width), an opaque 128-bit identity,
+//! the lifecycle state and its readable string, and the latest-wins
+//! sequence. Writes
 //! verify at the 3/4 quorum threshold with forced I/O; reads resolve at
 //! the 2/4 threshold by highest sequence. THE BOOT-READ LAW: a bad checksum
 //! on any copy refuses with [`CORRUPT`] and the adapter panics; the store
 //! never clears, repairs, or falls back.
 
 use std::io;
-use std::num::NonZeroU16;
+use std::num::NonZeroU128;
 
 /// The FFI code for a readable copy that fails its checksum: the
 /// boot-read law's distinct refusal code.
@@ -17,19 +18,20 @@ pub const CORRUPT: i32 = crate::ffi::CORRUPT;
 
 /// The host-assigned marker coordinates. The cluster number is a numeric
 /// environment identifier; the system identifier names the deployment.
-/// Both are supplied by the host, written on format, and checked on every
+/// Both ride at full 128-bit width — the record's coordinate pair — and
+/// are supplied by the host, written on format, and checked on every
 /// read and write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MarkerConfig {
     cluster: u128,
-    system: NonZeroU16,
+    system: NonZeroU128,
 }
 
 impl MarkerConfig {
-    pub fn new(cluster: u128, system: u16) -> Self {
+    pub fn new(cluster: u128, system: u128) -> Self {
         Self {
             cluster,
-            system: NonZeroU16::new(system).expect("system identifier must be nonzero"),
+            system: NonZeroU128::new(system).expect("system identifier must be nonzero"),
         }
     }
 
@@ -37,7 +39,7 @@ impl MarkerConfig {
         self.cluster
     }
 
-    pub const fn system_identifier(&self) -> u16 {
+    pub const fn system_identifier(&self) -> u128 {
         self.system.get()
     }
 }
@@ -143,7 +145,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u16,
+        system: u128,
         identity: *const u8,
         state: u32,
     ) -> i32;
@@ -151,7 +153,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u16,
+        system: u128,
         out_identity: *mut u8,
         out_state: *mut u32,
     ) -> i32;
@@ -164,7 +166,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u16,
+        system: u128,
         identity: *const u8,
         state: u32,
     ) -> i32;
