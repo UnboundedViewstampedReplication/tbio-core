@@ -26,7 +26,6 @@ const mem = std.mem;
 const aof = @import("aof.zig");
 const constants = @import("constants.zig");
 const marker = @import("marker.zig");
-const superblock = @import("vsr/superblock.zig");
 const vsr = @import("vsr.zig");
 const io_backend = @import("io.zig");
 
@@ -555,23 +554,17 @@ const census_files = [_]CensusFile{
     .{ .name = "constants.zig", .source = @embedFile("constants.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "io.zig", .source = @embedFile("io.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "io/common.zig", .source = @embedFile("io/common.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "lsm/schema.zig", .source = @embedFile("lsm/schema.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "marker.zig", .source = @embedFile("marker.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "message_pool.zig", .source = @embedFile("message_pool.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "multiversion.zig", .source = @embedFile("multiversion.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "stack.zig", .source = @embedFile("stack.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "tigerbeetle.zig", .source = @embedFile("tigerbeetle.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr.zig", .source = @embedFile("vsr.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "vsr/checksum.zig", .source = @embedFile("vsr/checksum.zig"), .below_warn = 0, .fine_warn = 0 },
     .{ .name = "vsr/message_header.zig", .source = @embedFile("vsr/message_header.zig"), .below_warn = 0, .fine_warn = 0 },
-    .{ .name = "vsr/superblock.zig", .source = @embedFile("vsr/superblock.zig"), .below_warn = 8, .fine_warn = 0 },
-    .{ .name = "vsr/superblock_quorums.zig", .source = @embedFile("vsr/superblock_quorums.zig"), .below_warn = 2, .fine_warn = 5 },
     .{ .name = "io/wal_uring_linux.zig", .source = @embedFile("io/wal_uring_linux.zig"), .below_warn = 0, .fine_warn = 0 },
 };
 
 /// The vendored quorum file: the one source whose warn-level detail is
 /// fine grain (every copy of every quorum read, logged).
-const census_quorum_file = "vsr/superblock_quorums.zig";
 
 /// The crate-owned files (not vendored): a raw print in our own code is
 /// a fine-grain site outside every gate.
