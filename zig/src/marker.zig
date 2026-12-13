@@ -781,6 +781,198 @@ test "marker: a forged string/numeric disagreement refuses loud" {
     try testing.expectError(error.StateStringDisagreement, store.classify(host));
 }
 
+/// Byte-exact member read-back: the on-disk copy at `index` must equal the
+/// expected record's full byte image, with only the checksum-excluded `copy`
+/// field carrying its seat's index. Comparing `mem.asBytes` over the whole
+/// extern struct (checksum, sequence, cluster, parent, state, state_string,
+/// identity, system, and the reserved six-byte tail alike) fails on any
+/// single-byte deviation, not merely on field-level inequality.
+fn expect_copy_image(file_path: []const u8, index: usize, expected: *const Record) !void {
+    var file = try std.fs.cwd().openFile(file_path, .{});
+    defer file.close();
+    var record: Record = undefined;
+    const read = try file.preadAll(mem.asBytes(&record), copy_size * index);
+    try testing.expectEqual(@as(usize, @sizeOf(Record)), read);
+    var seat = expected.*;
+    seat.copy = @intCast(index);
+    try testing.expect(mem.eql(u8, mem.asBytes(&seat), mem.asBytes(&record)));
+    try testing.expect(record.valid_checksum());
+}
+
+test "marker: the alternating-bit pair 0xAAAA.../0x5555... crosses the lifecycle bit-exact" {
+    // The complementary alternating-bit patterns: any truncation, byte
+    // swap, bit flip, or sign-extension of a full-width field maps one
+    // pattern onto (or toward) the other, so the pair crossing
+    // write/read/stop/crash-reopen bit-exact is the flip detector on the
+    // u128 fields — `cluster` (the host coordinate) and the 16 identity
+    // bytes — and on the `parent`/`checksum` chain between them. Each
+    // pattern takes both seats (cluster and identity) in turn.
+    const alt_a: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
+    const alt_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+    try testing.expectEqual(~@as(u128, 0), alt_a ^ alt_5);
+
+    for ([_]struct { cluster: u128, identity: [Record.identity_len]u8 }{
+        .{ .cluster = alt_a, .identity = [_]u8{0x55} ** Record.identity_len },
+        .{ .cluster = alt_5, .identity = [_]u8{0xAA} ** Record.identity_len },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        const file_path = try tmp_marker_path(&tmp, &buf);
+        const host: Host = .{ .cluster = case.cluster, .system = 0x55AA };
+
+        // The first write: the pristine copy carries both patterns at
+        // full width — the u128 cluster without narrowing, the identity
+        // bytes without a flip.
+        var store = try opened(testing.allocator, file_path);
+        try store.write(host, case.identity, .unflushed);
+        try testing.expectEqual(Classified{ .state = .unflushed, .identity = case.identity }, try store.classify(host));
+        {
+            var file = try std.fs.cwd().openFile(file_path, .{});
+            defer file.close();
+            var record: Record = undefined;
+            _ = try file.preadAll(mem.asBytes(&record), 0);
+            try testing.expect(record.valid_checksum());
+            try testing.expectEqual(case.cluster, record.cluster);
+            try testing.expectEqualSlices(u8, &case.identity, &record.identity);
+            try testing.expectEqual(@as(u64, 1), record.sequence);
+            try testing.expectEqual(@as(u128, 0), record.parent);
+        }
+
+        // A misdirected read or write on the complement refuses: the two
+        // patterns are never confused for one another.
+        const complement: Host = .{ .cluster = case.cluster ^ alt_a ^ alt_5, .system = host.system };
+        try testing.expectError(error.HostMismatch, store.classify(complement));
+        try testing.expectError(error.HostMismatch, store.write(complement, case.identity, .stopped));
+
+        // The stop transition keeps both patterns bit-exact, and the
+        // parent of the second write is the first copy's full-width
+        // checksum — the chain link itself is a u128 that must not be
+        // truncated or sign-extended.
+        const first_parent: u128 = blk: {
+            var file = try std.fs.cwd().openFile(file_path, .{});
+            defer file.close();
+            var record: Record = undefined;
+            _ = try file.preadAll(mem.asBytes(&record), 0);
+            break :blk record.checksum;
+        };
+        try store.write(host, case.identity, .stopped);
+        try testing.expectEqual(Classified{ .state = .stopped, .identity = case.identity }, try store.classify(host));
+        {
+            var file = try std.fs.cwd().openFile(file_path, .{});
+            defer file.close();
+            var record: Record = undefined;
+            _ = try file.preadAll(mem.asBytes(&record), 0);
+            try testing.expect(record.valid_checksum());
+            try testing.expectEqual(case.cluster, record.cluster);
+            try testing.expectEqualSlices(u8, &case.identity, &record.identity);
+            try testing.expectEqual(@as(u64, 2), record.sequence);
+            try testing.expectEqual(first_parent, record.parent);
+        }
+        store.close(testing.allocator);
+
+        // The crash-reopen: closed without a further transition, the
+        // settled marker reads back with both patterns unchanged, and
+        // the chain continues at full width.
+        var reopened = try opened(testing.allocator, file_path);
+        defer reopened.close(testing.allocator);
+        try testing.expectEqual(Classified{ .state = .stopped, .identity = case.identity }, try reopened.classify(host));
+        try testing.expectError(error.HostMismatch, reopened.classify(complement));
+        try reopened.write(host, case.identity, .flushed);
+        const settled = try reopened.classify(host);
+        try testing.expectEqual(State.flushed, settled.state);
+        try testing.expectEqualSlices(u8, &case.identity, &settled.identity);
+        {
+            var file = try std.fs.cwd().openFile(file_path, .{});
+            defer file.close();
+            var record: Record = undefined;
+            _ = try file.preadAll(mem.asBytes(&record), 0);
+            try testing.expect(record.valid_checksum());
+            try testing.expectEqual(case.cluster, record.cluster);
+            try testing.expectEqual(@as(u64, 3), record.sequence);
+            try testing.expect(first_parent != record.parent);
+        }
+    }
+}
+
+test "marker: the max-members boundary: the full-capacity record round-trips byte-exact" {
+    // The compact record carries no member list: the vendored VSRState's
+    // payload was deleted by design, and what remains is the 16-byte
+    // provenance constant. The members boundary for this record is its
+    // quorum: the maximum member list the store supports is ALL
+    // `copies_count` copies unanimous. The size invariants pin the deleted
+    // payload's absence (a re-grown VSRState or a re-added members field
+    // fails the comptime block), and the round-trip proves the write
+    // reaches every member of the boundary list and reads back
+    // byte-exact — through the clean stop and the crash-reopen.
+    comptime {
+        assert(@sizeOf(Record.VSRState) == @sizeOf(u128));
+        assert(@sizeOf(Record) == 112);
+        assert(!@hasField(Record, "members"));
+    }
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const file_path = try tmp_marker_path(&tmp, &buf);
+    const host: Host = .{ .cluster = 0xDADA_DADA_DADA_DADA_DADA_DADA_DADA_DADA, .system = 0x0DD1 };
+    // Every identity byte is load-bearing: distinct, crossing 0x7F/0x80
+    // (the sign-extension seam) and ending at 0xFF.
+    var identity: [Record.identity_len]u8 = undefined;
+    for (&identity, 0..) |*byte, i| byte.* = @intCast(0x70 + i);
+
+    // The boundary write: sequence 1, no parent, and the full-capacity
+    // member list — all copies_count copies must carry it byte-exact.
+    var expected = marker_record(host, identity, .stopped, 1, 0);
+    expected.checksum = expected.calculate_checksum();
+    {
+        var store = try opened(testing.allocator, file_path);
+        try store.write(host, identity, .stopped);
+        for (0..copies_count) |index| try expect_copy_image(file_path, index, &expected);
+        try testing.expectEqual(Classified{ .state = .stopped, .identity = identity }, try store.classify(host));
+        store.close(testing.allocator);
+    }
+
+    // The crash-reopen: the boundary member list still reads back
+    // byte-exact, and the chain continues on top of it.
+    var next = expected;
+    next.sequence = 2;
+    next.parent = expected.checksum;
+    next.state = @intFromEnum(State.flushed);
+    next.state_string = state_strings[@intFromEnum(State.flushed)];
+    next.checksum = next.calculate_checksum();
+    {
+        var store = try opened(testing.allocator, file_path);
+        defer store.close(testing.allocator);
+        try testing.expectEqual(Classified{ .state = .stopped, .identity = identity }, try store.classify(host));
+        try store.write(host, identity, .flushed);
+        for (0..copies_count) |index| try expect_copy_image(file_path, index, &next);
+
+        // The resolution carries every member: the quorum is unanimous at
+        // the boundary — a dropped, torn, or outvoted copy fails here.
+        var file = try std.fs.cwd().openFile(file_path, .{});
+        defer file.close();
+        var records: [copies_count]Record = undefined;
+        for (0..copies_count) |index| {
+            _ = try file.preadAll(mem.asBytes(&records[index]), copy_size * index);
+        }
+        var quorums = Quorums{};
+        const quorum = try quorums.working(&records, .open);
+        for (quorum.slots) |slot| try testing.expect(slot != null);
+        try testing.expectEqual(@as(u8, copies_count), quorum.copies.count());
+        try testing.expect(Record.VSRState.monotonic(expected.vsr_state(), quorum.header.vsr_state()));
+    }
+
+    // The second crash-reopen: the settled boundary record survives the
+    // final transition byte-exact, every member still in seat.
+    {
+        var store = try opened(testing.allocator, file_path);
+        defer store.close(testing.allocator);
+        try testing.expectEqual(Classified{ .state = .flushed, .identity = identity }, try store.classify(host));
+        for (0..copies_count) |index| try expect_copy_image(file_path, index, &next);
+    }
+}
+
 test "marker: the state words render names, not codes" {
     try testing.expectEqualStrings("unflushed", state_word(0));
     try testing.expectEqualStrings("stopped", state_word(1));
