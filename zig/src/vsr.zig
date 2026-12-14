@@ -2,6 +2,7 @@
 //!
 //! Vendored from TigerBeetle 0.17.9 (`src/vsr.zig`, upstream commit of the
 //! release tag) and stripped to exactly the surface the AOF code path
+//! needs: the wire `Header` and its checksums (vsr/checksum.zig, Aegis),
 //! the `Release` identity types (the pure subset of multiversion.zig), the
 //! process/command enums the header encodes, the `Zone`/`BlockReference`
 //! types constants.zig and schema.zig name, and the MessagePool the AOF's
@@ -30,7 +31,6 @@ pub const Header = @import("vsr/message_header.zig").Header;
 pub const MessagePool = @import("message_pool.zig").MessagePool;
 
 pub const message_pool = @import("message_pool.zig");
-
 
 /// The version of our Viewstamped Replication protocol in use, including customizations.
 /// For backwards compatibility through breaking changes (e.g. upgrading checksums/ciphers).

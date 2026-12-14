@@ -16,6 +16,7 @@ pub fn build(b: *std.Build) void {
     // trace detail — the vendored quorum machinery's per-copy checksum
     // lines, and every log line below `warn` — is quiet unless a build
     // asks for it. See src/aof_c.zig (the module root's level pin and
+    // the enforcing census test) and src/vsr/superblock_quorums.zig.
     const fine_logs = b.option(bool, "fine-logs", "Emit the finest-grain trace detail (quiet unless asked)") orelse false;
 
     const vsr_options = b.addOptions();
@@ -81,10 +82,12 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the vendored AOF tests");
     test_step.dependOn(&run_tests.step);
 
-    // The Linux cross-compile check: the C ABI module must compile for
-    // x86_64-linux even on a darwin dev host. Build-only: compiles the
-    // same module root against a Linux target, so every target-gated
-    // branch is analyzed and type-checked.
+    // The Linux cross-compile check: the WAL C ABI and the io_uring +
+    // eventfd backend must compile for x86_64-linux even on a darwin dev
+    // host (the backend cannot execute here — CI/Linux exercises it).
+    // Build-only: compiles the same module root against a Linux target,
+    // so every comptime-gated branch (the uring backend, the linux ABI
+    // surface) is analyzed and type-checked.
     const linux_module = b.createModule(.{
         .root_source_file = b.path("src/aof_c.zig"),
         .target = b.resolveTargetQuery(.{
@@ -112,7 +115,7 @@ pub fn build(b: *std.Build) void {
 
     const check_linux_step = b.step(
         "check-linux",
-        "Cross-compile the module for x86_64-linux (the C ABI surface)",
+        "Cross-compile the module for x86_64-linux (the io_uring WAL backend)",
     );
     check_linux_step.dependOn(&linux_check.step);
 }

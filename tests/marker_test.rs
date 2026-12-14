@@ -38,7 +38,10 @@ fn node_identity_is_an_opaque_128_bit_value() {
 
     // Host coordinates come only from MarkerConfig, never from identity.
     // The host coordinate rides at full 128-bit width like the cluster.
-    let config = MarkerConfig::new(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210, 0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de);
+    let config = MarkerConfig::new(
+        0x0123_4567_89ab_cdef_fedc_ba98_7654_3210,
+        0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de,
+    );
     assert_eq!(
         config.cluster_number(),
         0x0123_4567_89ab_cdef_fedc_ba98_7654_3210
