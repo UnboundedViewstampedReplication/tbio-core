@@ -364,20 +364,20 @@ export fn tbio_aof_marker_header_size() usize {
     return @sizeOf(marker.Record);
 }
 
-/// One lifecycle transition. `cluster` and `system` are the host's
+/// One lifecycle transition. `cluster` and `host_id` are the host's
 /// coordinates and must match the existing marker. `identity` points to
 /// sixteen opaque bytes, stored verbatim.
 export fn tbio_aof_marker_write(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u128,
+    host_id: u128,
     identity: [*]const u8,
     state: u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or host_id == 0) return INVALID;
     const marker_state = marker.State.from_code(state) orelse return INVALID;
-    const host: marker.Host = .{ .cluster = cluster, .system = system };
+    const host: marker.Host = .{ .cluster = cluster, .system = host_id };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {
@@ -397,12 +397,12 @@ export fn tbio_aof_marker_classify(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u128,
+    host_id: u128,
     out_identity: *[marker.Record.identity_len]u8,
     out_state: *u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
-    const host: marker.Host = .{ .cluster = cluster, .system = system };
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or host_id == 0) return INVALID;
+    const host: marker.Host = .{ .cluster = cluster, .system = host_id };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {
@@ -486,13 +486,13 @@ export fn tbio_aof_marker_format(
     path_data: [*]const u8,
     path_len: usize,
     cluster: u128,
-    system: u128,
+    host_id: u128,
     identity: [*]const u8,
     state: u32,
 ) i32 {
-    if (path_len == 0 or path_len > std.fs.max_path_bytes or system == 0) return INVALID;
+    if (path_len == 0 or path_len > std.fs.max_path_bytes or host_id == 0) return INVALID;
     const marker_state = marker.State.from_code(state) orelse return INVALID;
-    const host: marker.Host = .{ .cluster = cluster, .system = system };
+    const host: marker.Host = .{ .cluster = cluster, .system = host_id };
     const path = path_data[0..path_len];
 
     var store = marker.MarkerStore.open(path, std.heap.c_allocator) catch |err| {

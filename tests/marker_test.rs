@@ -1,5 +1,5 @@
 //! The C ABI's marker surface, driven end to end from Rust: the quorum
-//! write/read round trip over the host-supplied cluster/system coordinates
+//! write/read round trip over the host-supplied cluster/host coordinates
 //! and opaque 128-bit identity, plus the marker's fault model — a torn or
 //! rotted copy cannot decide the read, a stale copy cannot drag the
 //! classification back, and a single advanced copy without a quorum cannot
@@ -37,14 +37,14 @@ fn node_identity_is_an_opaque_128_bit_value() {
     assert_eq!(NodeIdentity::from_bytes(bytes), identity);
 
     // Host coordinates come only from MarkerConfig, never from identity.
-    // The system coordinate rides at full 128-bit width like the cluster.
+    // The host coordinate rides at full 128-bit width like the cluster.
     let config = MarkerConfig::new(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210, 0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de);
     assert_eq!(
         config.cluster_number(),
         0x0123_4567_89ab_cdef_fedc_ba98_7654_3210
     );
     assert_eq!(
-        config.system_identifier(),
+        config.host_identifier(),
         0x0dd1_c0de_0dd1_c0de_0dd1_c0de_0dd1_c0de
     );
     assert_eq!(identity.to_bytes(), bytes);
@@ -98,10 +98,10 @@ fn marker_write_then_classify_round_trips_the_lifecycle() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The host's cluster and system identifiers are independent boot guards:
+/// The cluster and host identifiers are independent boot guards:
 /// either mismatch refuses without rewriting any copy.
 #[test]
-fn marker_the_host_guards_refuse_wrong_cluster_and_system() {
+fn marker_the_host_guards_refuse_wrong_cluster_and_host() {
     let dir = workdir("host-guards");
     let path = dir.join("state.superblock");
     let config = MarkerConfig::new(7, 3);
@@ -117,7 +117,7 @@ fn marker_the_host_guards_refuse_wrong_cluster_and_system() {
     assert_eq!(
         marker::classify(&path, MarkerConfig::new(7, 4)),
         Err(marker::CORRUPT),
-        "the right cluster on the wrong system refuses"
+        "the right cluster on the wrong host refuses"
     );
     assert_eq!(
         marker::write(

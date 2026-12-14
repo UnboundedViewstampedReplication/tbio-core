@@ -35,7 +35,7 @@ because its writes are page-cached blocking calls". Files written here parse wit
   96-byte bespoke record. Each copy is Aegis-checksummed with its `copy` field excluded and
   carries the latest-wins `sequence` (a torn, misdirected, or rotted copy is detectable rather
   than trusted). Writes verify at the `.verify` threshold (3/4); reads resolve by highest sequence
-  at the `.open` threshold (2/4). The host supplies the cluster and system numbers — the
+  at the `.open` threshold (2/4). The host supplies the cluster and host numbers — the
   coordinate pair at full 128-bit width — both checked on every read and write, plus an opaque
   128-bit identity preserved
   byte-for-byte. The record carries the lifecycle state and its readable state string; the

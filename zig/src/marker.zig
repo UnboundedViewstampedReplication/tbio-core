@@ -2,7 +2,7 @@
 //! (the contract's §4 "quorum of copies" construction).
 //!
 //! The marker records one lifecycle state, the host's coordinate pair
-//! (cluster and system numbers at full identity width), and the host's
+//! (cluster and host numbers at full identity width), and the host's
 //! opaque 128-bit identity. Four spaced copies each carry an Aegis
 //! checksum (the seat's `copy` field is excluded), the latest-wins
 //! `sequence`, and a readable state string.
@@ -55,7 +55,7 @@ pub const copy_size = constants.sector_size;
 pub const Host = struct {
     /// The host-assigned numeric cluster identifier.
     cluster: u128,
-    /// The host-assigned system identifier, at full identity width —
+    /// The host-assigned host identifier, at full identity width —
     /// the host coordinate pair matches on both seats. Zero is the
     /// unassigned sentinel and is not legal in a stored marker.
     system: u128 = 0,
@@ -527,7 +527,7 @@ test "marker: quorum write and classify round trip across lifecycle transitions"
     try testing.expectEqual(Classified{ .state = .flushed, .identity = identity }, try store.classify(host));
 }
 
-test "marker: wrong cluster and system refuse" {
+test "marker: wrong cluster and host refuse" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [std.fs.max_path_bytes]u8 = undefined;

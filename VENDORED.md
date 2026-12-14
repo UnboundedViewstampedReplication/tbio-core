@@ -80,7 +80,7 @@ Deliberately NOT vendored (the dependency web the strip cuts):
   flexible quorums (highest sequence within the `.open` threshold, 2/4).
   The deleted vendored checkpoint, VSR state, and view-header suffix have
   no representation in the marker record. The host supplies the numeric
-  cluster identifier, system identifier, and opaque 128-bit identity; the
+  cluster identifier, host identifier, and opaque 128-bit identity; the
   lifecycle state and its readable string remain checksummed. The record
   carries no format version, and the boot-read law validates a copy's
   checksum before any classification.

@@ -1,7 +1,7 @@
 //! The lifecycle marker surface over four spaced, Aegis-checksummed copies.
 //!
 //! The compact record stores a host-supplied coordinate pair (cluster and
-//! system numbers, both at full 128-bit width), an opaque 128-bit identity,
+//! host numbers, both at full 128-bit width), an opaque 128-bit identity,
 //! the lifecycle state and its readable string, and the latest-wins
 //! sequence. Writes
 //! verify at the 3/4 quorum threshold with forced I/O; reads resolve at
@@ -17,7 +17,7 @@ use std::num::NonZeroU128;
 pub const CORRUPT: i32 = crate::ffi::CORRUPT;
 
 /// The host-assigned marker coordinates. The cluster number is a numeric
-/// environment identifier; the system identifier names the deployment.
+/// environment identifier; the host identifier names the deployment.
 /// Both ride at full 128-bit width — the record's coordinate pair — and
 /// are supplied by the host, written on format, and checked on every
 /// read and write.
@@ -28,10 +28,10 @@ pub struct MarkerConfig {
 }
 
 impl MarkerConfig {
-    pub fn new(cluster: u128, system: u128) -> Self {
+    pub fn new(cluster: u128, host_id: u128) -> Self {
         Self {
             cluster,
-            system: NonZeroU128::new(system).expect("system identifier must be nonzero"),
+            system: NonZeroU128::new(host_id).expect("host identifier must be nonzero"),
         }
     }
 
@@ -39,7 +39,7 @@ impl MarkerConfig {
         self.cluster
     }
 
-    pub const fn system_identifier(&self) -> u128 {
+    pub const fn host_identifier(&self) -> u128 {
         self.system.get()
     }
 }
@@ -145,7 +145,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u128,
+        host_id: u128,
         identity: *const u8,
         state: u32,
     ) -> i32;
@@ -153,7 +153,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u128,
+        host_id: u128,
         out_identity: *mut u8,
         out_state: *mut u32,
     ) -> i32;
@@ -166,7 +166,7 @@ unsafe extern "C" {
         path_data: *const u8,
         path_len: usize,
         cluster: u128,
-        system: u128,
+        host_id: u128,
         identity: *const u8,
         state: u32,
     ) -> i32;
@@ -207,7 +207,7 @@ pub fn write(
             bytes.as_ptr(),
             bytes.len(),
             config.cluster_number(),
-            config.system_identifier(),
+            config.host_identifier(),
             identity.as_ptr(),
             state.code(),
         )
@@ -231,7 +231,7 @@ pub fn classify(path: &std::path::Path, config: MarkerConfig) -> Result<Classifi
             bytes.as_ptr(),
             bytes.len(),
             config.cluster_number(),
-            config.system_identifier(),
+            config.host_identifier(),
             identity.as_mut_ptr(),
             &mut state,
         )
@@ -296,7 +296,7 @@ pub fn format(
             bytes.as_ptr(),
             bytes.len(),
             config.cluster_number(),
-            config.system_identifier(),
+            config.host_identifier(),
             identity.as_ptr(),
             state.code(),
         )
