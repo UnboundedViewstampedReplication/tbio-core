@@ -873,18 +873,20 @@ test "marker: the alternating-bit pair 0xAAAA.../0x5555... crosses the lifecycle
         const settled = try reopened.classify(host);
         try testing.expectEqual(State.flushed, settled.state);
         try testing.expectEqual(case.identity, settled.identity);
-        {
-            var file = try std.fs.cwd().openFile(file_path, .{});
-            defer file.close();
-            var record: Record = undefined;
-            _ = try file.preadAll(mem.asBytes(&record), 0);
-            try testing.expect(record.valid_checksum());
-            try testing.expectEqual(case.cluster, record.cluster);
-            try testing.expectEqual(case.system, record.system);
-            try testing.expectEqual(@as(u64, 3), record.sequence);
-            try testing.expect(first_checksum != record.checksum);
-            try testing.expect(expected.checksum != record.checksum);
-        }
+        // The post-crash write's whole 96-byte image reaches EVERY copy
+        // byte-exact — the earlier read-backs stop at copy 0's field
+        // reads and the classify verdict, and a spread write (three of
+        // four copies at the new sequence, one stale) still classifies
+        // clean at the open threshold and passes them; only the
+        // per-copy image compare fails on the stale seat.
+        var next = expected;
+        next.sequence = 3;
+        next.state = @intFromEnum(State.flushed);
+        next.state_string = state_strings[@intFromEnum(State.flushed)];
+        next.checksum = next.calculate_checksum();
+        for (0..copies_count) |index| try expect_copy_image(file_path, index, &next);
+        try testing.expect(first_checksum != next.checksum);
+        try testing.expect(expected.checksum != next.checksum);
     }
 }
 

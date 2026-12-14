@@ -485,3 +485,101 @@ fn marker_the_state_string_reads_in_a_hexdump() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The ABI mirror's width pin: the diagnostic copy record's C layout —
+/// readable, valid, u64 sequence, u32 state, sixteen identity bytes, and
+/// the checksum's lo/hi u64 halves — must stay 56 bytes so the Zig
+/// side's `CopyInfo` and this mirror never drift apart.
+const _: () = assert!(std::mem::size_of::<marker::CopyInfo>() == 56);
+
+/// The host coordinate pair crosses the C ABI at full 128-bit width:
+/// the complementary alternating patterns round-trip write -> classify
+/// in both seat assignments, and the complement of either seat refuses.
+/// A truncating boundary — a u64 param pair recombined wrongly, a
+/// narrowed stamp — maps one pattern toward the other and fails here;
+/// small coordinates (7, 3) cannot tell the difference. The Zig store's
+/// own alternating test pins the record; this pins the crossing.
+#[test]
+fn marker_the_alternating_pair_crosses_the_c_abi_bit_exact() {
+    let alt_a: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
+    let alt_5: u128 = 0x5555_5555_5555_5555_5555_5555_5555_5555;
+    assert_eq!(alt_a ^ alt_5, !0u128);
+
+    for (cluster, host) in [(alt_a, alt_5), (alt_5, alt_a)] {
+        let dir = workdir(&format!("alternating-abi-{cluster:032x}"));
+        let path = dir.join("state.superblock");
+        let identity = NodeIdentity::new([0xEE; 16]);
+        let config = MarkerConfig::new(cluster, host);
+
+        marker::write(&path, config, identity, MarkerState::Stopped).expect("the full-width write");
+        assert_eq!(
+            marker::classify(&path, config).expect("the full-width read"),
+            marker::Classified {
+                state: MarkerState::Stopped,
+                identity
+            }
+        );
+
+        // The complement of either seat refuses: the pair is never
+        // confused for itself across the boundary.
+        assert_eq!(
+            marker::classify(&path, MarkerConfig::new(!cluster, host)),
+            Err(marker::CORRUPT),
+            "the complement cluster refuses"
+        );
+        assert_eq!(
+            marker::classify(&path, MarkerConfig::new(cluster, !host)),
+            Err(marker::CORRUPT),
+            "the complement host refuses"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// The diagnostic crossing carries every seat at full width: the
+/// identity's sixteen distinct bytes (crossing the 0x7F/0x80 sign seam)
+/// and the checksum's lo/hi halves reassembled against the copy's raw
+/// first sixteen bytes read straight off the disk. A byte swap or
+/// permutation in the inspect's identity crossing fails only on
+/// distinct bytes — the existing inspect tests hold uniform-byte
+/// identities ([1; 16], [2; 16]), which are order-blind — and a
+/// mis-split of the checksum halves was never asserted anywhere
+/// before this.
+#[test]
+fn marker_inspect_crosses_the_full_width_identity_and_checksum() {
+    let dir = workdir("inspect-fullwidth");
+    let path = dir.join("state.superblock");
+    let config = MarkerConfig::new(
+        0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA,
+        0x5555_5555_5555_5555_5555_5555_5555_5555,
+    );
+    let bytes: [u8; 16] = core::array::from_fn(|i| (0x78 + i) as u8);
+    let identity = NodeIdentity::new(bytes);
+
+    marker::write(&path, config, identity, MarkerState::Stopped).expect("write");
+    let copies = marker::inspect(&path).expect("inspect");
+    assert_eq!(copies.len(), 4);
+    let geometry = marker::geometry().expect("geometry");
+    for (index, copy) in copies.iter().enumerate() {
+        assert_eq!(copy.readable, 1, "copy {index} present");
+        assert_eq!(copy.valid_checksum, 1, "copy {index} verifies");
+        assert_eq!(copy.sequence, 1);
+        assert_eq!(
+            copy.identity().expect("identity"),
+            identity,
+            "copy {index}: all sixteen identity bytes cross intact"
+        );
+        // The checksum halves reassemble to exactly the raw on-disk
+        // checksum bytes of this copy (the record's native-endian
+        // checksum seat rides at offset zero).
+        let raw = read_copy(&path, index, geometry);
+        let on_disk = u128::from_le_bytes(raw[..16].try_into().expect("the checksum seat"));
+        let reassembled = (copy.checksum_hi as u128) << 64 | copy.checksum_lo as u128;
+        assert_eq!(
+            reassembled, on_disk,
+            "copy {index}: the lo/hi split is exact at full width"
+        );
+        assert_ne!(on_disk, 0);
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
