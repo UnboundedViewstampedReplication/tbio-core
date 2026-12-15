@@ -8,8 +8,8 @@ Rust wrapper.
 
 System
 description, the C ABI, the optional force knob, the retention policy, and the standby learner
-wiring live in [`AOF.md`](AOF.md); the upstream file map and every strip is recorded in
-[`VENDORED.md`](VENDORED.md).
+wiring live in [`AOF.md`](AOF.md); the WAL snapshot engine lives in [`WAL.md`](WAL.md); the
+upstream file map and every strip is recorded in [`VENDORED.md`](VENDORED.md).
 
 **What this crate is not.** It carries no VSR journal and no grid. Upstream's consensus WAL — two
 contiguous circular buffers, `Zone.wal_headers` for redundant headers and `Zone.wal_prepares` for
@@ -19,10 +19,11 @@ written with plain blocking page-cached IO — upstream's own comment: "This is 
 O_DIRECT" — and upstream's own file doc states it "borrows durability from the WAL precisely
 because its writes are page-cached blocking calls". Files written here parse with upstream's
 `aof debug` / `aof merge`, and the vendored iterator reads any file upstream wrote; the name
-should not be read as a promise of WAL-grade semantics. What this crate *does* carry since the
-WAL snapshot store is a different animal: the lock table's own rotating snapshot WAL
-(`wal_snapshot.zig`), built on the same vendored primitives, page-cached on the steady path,
-fsynced once on the shutdown generation — not the VSR journal, and never a substitute for it.
+should not be read as a promise of WAL-grade semantics. What this crate *does* carry is a
+different animal: the lock table's own rotating snapshot WAL (`wal_snapshot.zig`) — first-party
+code, documented in [`WAL.md`](WAL.md), built on the same vendored primitives, page-cached on the
+steady path, fsynced once on the shutdown generation — not the VSR journal, and never a
+substitute for it.
 
 ## What the C ABI exposes
 
@@ -48,7 +49,7 @@ Three families (`zig/src/aof_c.zig` for the first two, `zig/src/wal_c.zig` for t
   classification logic, so a rotted copy is always corruption. The record carries no format
   version — there is no old format to refuse (uvr-core's termination chapter §4; Lampson &
   Sturgis 1979 §5.1, "the good, the complete, or the newest").
-- **The WAL snapshot family** (`wal_c.zig`, over `wal_snapshot.zig`) — `wal_open`,
+- **The WAL snapshot family** (`wal_c.zig`, over `wal_snapshot.zig`; see [`WAL.md`](WAL.md)) — `wal_open`,
   `wal_submit`, `wal_durable_submit`, `wal_pump`, `wal_event_fd`, `wal_flush_sync`,
   `wal_load`, `wal_load_durable`, `wal_status`, `wal_close`, the record exchange
   `wal_record_encode` / `wal_record_decode` / `wal_frame_encode` / `wal_frame_decode`, and
@@ -86,9 +87,9 @@ strip, the vendored primitives (`checksum.zig`, the message pool, the
 `vsr` core), and the conventions are upstream's, kept verbatim and
 stripped only where the strips are recorded. What this repository adds
 is a thin surface: the C ABIs (`aof_c.zig`, the WAL snapshot store's
-`wal_c.zig`), the WAL snapshot engine (`wal_snapshot.zig`, the two-stream
-double-ring rotating WAL of the lock table), the IO backends, and the
-thin safe Rust wrapper.
+`wal_c.zig`), the first-party WAL snapshot engine (`wal_snapshot.zig`,
+the two-stream double-ring rotating WAL of the lock table, `WAL.md`),
+the IO backends, and the thin safe Rust wrapper.
 
 It is consumed by, written for, and owned by
 [lunet-locks](https://github.com/UnboundedViewstampedReplication/lunet-locks); there is no
