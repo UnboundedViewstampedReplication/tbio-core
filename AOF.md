@@ -161,6 +161,6 @@ item spec's premise ("NOTE that upstream is AGPL-3.0") does not match the
 pinned release. The actual implication: Apache-2.0 imposes no copyleft on
 the combined work — the vendored files remain Apache-2.0 (the
 attribution and licence notice above is the only obligation), and this
-repository's MIT licensing is unaffected. Had upstream been AGPL-3.0,
+repository's Apache-2.0 licensing is unaffected. Had upstream been AGPL-3.0,
 the vendored AOF would have required distributing this combined work
 under AGPL-3.0; it is not.

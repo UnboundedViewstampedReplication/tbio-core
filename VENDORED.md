@@ -12,6 +12,18 @@ Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
 correction to the spec's AGPL premise.
 
+## Scope
+
+The file map below is the complete vendored universe: TigerBeetle's AOF
+head and the single-block machinery it depends on, from the pinned
+release above. Every file in this repository that the map does not list
+is the original work of this crate — Copyright 2026 Simon J. Massey —
+released open source under the Apache License 2.0 (`LICENSE`), with
+TigerBeetle fully attributed for the vendored portions (`NOTICES`,
+`LICENSE-TigerBeetle`). The first-party surfaces are inventoried in the
+"First-party files" section below; the WAL snapshot engine among them is
+documented in `WAL.md`.
+
 ## The strip principle
 
 Vendor ONLY the AOF code path and its minimal dependencies; strip
@@ -56,7 +68,7 @@ Deliberately NOT vendored (the dependency web the strip cuts):
 - `src/state_machine.zig`, `src/lsm/*` (beyond `schema.zig`),
   `src/storage.zig`, `src/clients/*`, the testing corpus.
 
-## New (crate-owned) files — not upstream code
+## First-party files — this crate's original work (everything the map does not list)
 
 - `zig/src/aof_c.zig` — the C ABI surface (open/append/flush/close +
   read-back iterator) over the vendored `AOFType`, with the
@@ -76,6 +88,13 @@ Deliberately NOT vendored (the dependency web the strip cuts):
   carries no format version, and the boot-read law validates a copy's
   checksum before any classification.
   The clean-stop era/view companion remains a separate record.
+- `zig/src/wal_snapshot.zig` — the WAL snapshot engine: the two-stream
+  double-ring rotating WAL of the lock table (`WAL.md`).
+- `zig/src/wal_c.zig` — the WAL snapshot store's C ABI surface (`WAL.md`).
+- `zig/src/wal_canary.zig` — the copy canary: the cross-ABI layout and
+  endianness proof over the record and the fat frame.
+- `zig/src/io/wal_uring_linux.zig` — the Linux io_uring + eventfd backend
+  of the WAL store.
 - `zig/build.zig` — the cdylib + static library + test steps, the
   `vsr_options` module, and the fine-grain log gate (`-Dfine-logs`): the
   `gate_options` module the module root's std.log level pin
