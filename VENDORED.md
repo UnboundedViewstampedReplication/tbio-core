@@ -8,15 +8,6 @@ Toolchain: Zig **0.14.1** — upstream's own pinned version (upstream
 `mise.toml`; the wrapper's `build.rs` resolves the toolchain as
 `TBIO_ZIG` override → `mise which zig` → PATH `zig`.
 
-The current stripped source identity is reproducible with
-`tools/source_hash.sh`: it hashes the sorted `(path, file SHA-256)` list
-under `zig/src`. The resulting hash is recorded here whenever the vendored
-source changes. This supplements, and does not replace, the upstream release
-tag and the eventual fork commit/tag that will own this adapted source tree.
-
-Current source SHA-256:
-`03e4bf323f614f88a01cc1229d09532c31765833020ff714ad1767a2d00d35b1`.
-
 Licence: **Apache-2.0** (`LICENSE-TigerBeetle`, copied from the pinned
 ref). See `README.md` and `AOF.md` for the licence facts and the one
 correction to the spec's AGPL premise.
