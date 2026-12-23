@@ -16,29 +16,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, arch: x86_64, zig_target: linux-x86_64}
-          - {os: ubuntu-24.04-arm, arch: aarch64, zig_target: linux-aarch64}
-          - {os: macos-latest, arch: arm64, zig_target: macos-aarch64}
-          - {os: macos-latest, arch: x86_64, zig_target: macos-x86_64}
+          - {os: ubuntu-latest, arch: x86_64, zig_target: x86_64-linux, artifact_os: linux}
+          - {os: ubuntu-24.04-arm, arch: aarch64, zig_target: aarch64-linux, artifact_os: linux}
+          - {os: macos-latest, arch: arm64, zig_target: aarch64-macos, artifact_os: macos}
+          - {os: macos-13, arch: x86_64, zig_target: x86_64-macos, artifact_os: macos}
 
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache Zig 0.14.1
+        id: cache-zig
+        uses: actions/cache@v4
+        with:
+          path: .zig-cache/zig.tar.xz
+          key: zig-0.14.1-${{ matrix.zig_target }}
+
       - name: Download Zig 0.14.1
+        if: steps.cache-zig.outputs.cache-hit != 'true'
         run: |
           ZIG_VER="0.14.1"
-          if [[ "${{ runner.os }}" == "Linux" ]]; then
-            ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-${{ matrix.arch }}-linux-${ZIG_VER}.tar.xz"
-          elif [[ "${{ runner.os }}" == "macOS" ]]; then
-            if [[ "${{ matrix.arch }}" == "arm64" ]]; then
-              ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-aarch64-macos-${ZIG_VER}.tar.xz"
-            else
-              ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-x86_64-macos-${ZIG_VER}.tar.xz"
-            fi
-          fi
-          curl -L "$ZIG_URL" -o zig.tar.xz
+          ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-${{ matrix.zig_target }}-${ZIG_VER}.tar.xz"
+          mkdir -p .zig-cache
+          curl -L --retry 5 --retry-delay 5 "$ZIG_URL" -o .zig-cache/zig.tar.xz
+
+      - name: Extract Zig 0.14.1
+        run: |
           mkdir -p tbio-toolchain/zig/zig
-          tar -xJf zig.tar.xz --strip-components=1 -C tbio-toolchain/zig/zig
+          tar -xJf .zig-cache/zig.tar.xz --strip-components=1 -C tbio-toolchain/zig/zig
           # We only need the zig binary
           find tbio-toolchain/zig/zig -name zig -type f -exec mv {} tbio-toolchain/zig/zig/zig \;
           rm -rf tbio-toolchain/zig/zig/[^zig]
@@ -50,13 +54,13 @@ jobs:
 
       - name: Archive Toolchain
         run: |
-          tar -czf "tbio-toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}.tar.gz" -C tbio-toolchain .
+          tar -czf "tbio-toolchain-${{ matrix.arch }}-${{ matrix.artifact_os }}.tar.gz" -C tbio-toolchain .
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}
-          path: tbio-toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}.tar.gz
+          name: toolchain-${{ matrix.arch }}-${{ matrix.artifact_os }}
+          path: tbio-toolchain-${{ matrix.arch }}-${{ matrix.artifact_os }}.tar.gz
 
   release:
     name: Create Release
