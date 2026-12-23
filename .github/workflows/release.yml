@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, arch: x86_64, zig_target: x86_64-linux, artifact_os: linux}
-          - {os: ubuntu-24.04-arm, arch: aarch64, zig_target: aarch64-linux, artifact_os: linux}
-          - {os: macos-latest, arch: arm64, zig_target: aarch64-macos, artifact_os: macos}
-          - {os: macos-13, arch: x86_64, zig_target: x86_64-macos, artifact_os: macos}
+          - {os: ubuntu-latest, arch: aarch64, zig_target: aarch64-linux, artifact_os: linux}
+          - {os: ubuntu-latest, arch: arm64, zig_target: aarch64-macos, artifact_os: macos}
+          - {os: ubuntu-latest, arch: x86_64, zig_target: x86_64-macos, artifact_os: macos}
 
     steps:
       - uses: actions/checkout@v4
