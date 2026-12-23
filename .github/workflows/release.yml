@@ -1,0 +1,76 @@
+name: Release Toolchain
+
+on:
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]-[a-f0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Toolchain ${{ matrix.os }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, arch: x86_64, zig_target: linux-x86_64}
+          - {os: ubuntu-24.04-arm, arch: aarch64, zig_target: linux-aarch64}
+          - {os: macos-latest, arch: arm64, zig_target: macos-aarch64}
+          - {os: macos-latest, arch: x86_64, zig_target: macos-x86_64}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Zig 0.14.1
+        run: |
+          ZIG_VER="0.14.1"
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-linux-${{ matrix.arch }}-${ZIG_VER}.tar.xz"
+          elif [[ "${{ runner.os }}" == "macOS" ]]; then
+            if [[ "${{ matrix.arch }}" == "arm64" ]]; then
+              ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-macos-aarch64-${ZIG_VER}.tar.xz"
+            else
+              ZIG_URL="https://ziglang.org/download/${ZIG_VER}/zig-macos-x86_64-${ZIG_VER}.tar.xz"
+            fi
+          fi
+          curl -L "$ZIG_URL" -o zig.tar.xz
+          mkdir -p tbio-toolchain/zig/zig
+          tar -xJf zig.tar.xz --strip-components=1 -C tbio-toolchain/zig/zig
+          # We only need the zig binary
+          find tbio-toolchain/zig/zig -name zig -type f -exec mv {} tbio-toolchain/zig/zig/zig \;
+          rm -rf tbio-toolchain/zig/zig/[^zig]
+
+      - name: Package stdx
+        run: |
+          mkdir -p tbio-toolchain/src
+          cp -r zig/src/stdx tbio-toolchain/src/
+
+      - name: Archive Toolchain
+        run: |
+          tar -czf "tbio-toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}.tar.gz" -C tbio-toolchain .
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}
+          path: tbio-toolchain-${{ matrix.arch }}-${{ matrix.os == 'macos-latest' && 'macos' || 'linux' }}.tar.gz
+
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*.tar.gz
+          generate_release_notes: true
